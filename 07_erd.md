@@ -23,14 +23,6 @@ erDiagram
     tech_stacks ||--o{ project_tech_stacks : selected_as
     projects ||--o{ schedules : has
     users ||--o{ schedules : creates
-    projects ||--o| github_repositories : connects
-    user_external_accounts o|--o{ github_repositories : authorizes
-    github_repositories ||--o{ github_activities : records
-    github_repositories ||--o{ issues : tracks
-    github_repositories ||--o{ pull_requests : tracks
-    users ||--o{ pull_requests : authors
-    pull_requests ||--o{ pull_request_reviews : receives
-    users ||--o{ pull_request_reviews : submits
     users ||--o{ notifications : receives
     users o|--o{ notifications : triggers
 
@@ -53,10 +45,6 @@ erDiagram
         uuid user_id FK
         string provider
         string provider_user_id
-        string provider_login
-        string profile_url
-        string avatar_url
-        string credential_ref
         string status
         datetime connected_at
         datetime disconnected_at
@@ -148,108 +136,35 @@ erDiagram
         datetime created_at
         datetime updated_at
     }
-    github_repositories {
-        uuid id PK
-        uuid project_id FK, UK
-        uuid external_account_id FK
-        string github_repository_id UK
-        string full_name
-        string default_branch
-        string html_url
-        string visibility
-        string status
-        datetime connected_at
-        datetime disconnected_at
-        datetime last_synced_at
-        datetime created_at
-        datetime updated_at
-    }
-    github_activities {
-        uuid id PK
-        uuid repository_id FK
-        string external_activity_id
-        string actor_login
-        string activity_type
-        datetime occurred_at
-        datetime synced_at
-    }
-    issues {
-        uuid id PK
-        uuid repository_id FK
-        int github_issue_number
-        string title
-        text body
-        string state
-        string author_login
-        string assignee_login
-        datetime github_created_at
-        datetime github_updated_at
-        datetime closed_at
-        datetime synced_at
-    }
-    pull_requests {
-        uuid id PK
-        uuid repository_id FK
-        int github_pr_number
-        uuid author_user_id FK
-        string author_login
-        string title
-        text body
-        string base_branch
-        string head_branch
-        string state
-        string head_commit_sha
-        string review_requests
-        datetime github_created_at
-        datetime github_updated_at
-        datetime merged_at
-        datetime synced_at
-    }
-    pull_request_reviews {
-        uuid id PK
-        uuid pull_request_id FK
-        string github_review_id UK
-        uuid reviewer_user_id FK
-        string reviewer_login
-        string result
-        text comment
-        string reviewed_commit_sha
-        datetime submitted_at
-        datetime synced_at
-    }
 ```
 
 ## 테이블 관계
 
 | 영역 | 관계 | 규칙 |
 | --- | --- | --- |
-| 사용자·인증 | `users 1 — N user_external_accounts` | Google 가입·로그인 및 GitHub 연결. Google 기존 계정 연동은 제공하지 않음 |
+| 사용자·인증 | `users 1 — N user_external_accounts` | Google 가입·로그인 식별자. Google 기존 계정 연동은 제공하지 않음 |
 | 프로젝트·팀 | `users 1 — N projects; users N — M projects via project_members` | 소유자는 반드시 같은 프로젝트의 멤버 |
 | 프로젝트 기술 | `projects N — M tech_stacks via project_tech_stacks` | 기술 ID에 DB 외래 키를 적용하고 `display_order`로 표시 순서를 관리 |
 | 지원 | `users 1 — N applications N — 1 projects` | 프로젝트·지원자당 현재 지원 한 행 |
 | 반응 | `users N — M projects via likes / bookmarks` | 각각 사용자·프로젝트 복합 키 |
 | 일정·목표 | `projects 1 — N schedules; projects.weekly_goals` | 목표는 현재 주만 프로젝트에 저장 |
-| GitHub | `projects 1 — 0..1 github_repositories; repositories 1 — N github_activities / issues / pull_requests` | 프로젝트당 저장소 연결 레코드 하나. GitHub가 동기화 데이터의 정본 |
-| PR 리뷰 | `pull_requests 1 — N pull_request_reviews` | 현재 요청 대상은 pull_requests.review_requests에 저장 |
 | 알림 | `users 1 — N notifications` | 사용자별 읽음 및 만료 |
 
-S11 최근 활동은 GitHub 활동·현재 지원 상태·현재 일정과 최근 목표 수정 정보를 합쳐 조회합니다. 각 항목은 원본 종류와 ID를 조합해 식별합니다. 삭제되거나 덮어쓴 과거 활동은 표시할 수 없으며 별도 전체 이력은 저장하지 않습니다.
+S11 최근 활동은 P Join의 현재 지원 상태·일정과 최근 목표 수정 정보를 합쳐 조회합니다. 원본 종류와 ID를 조합해 항목을 식별합니다. 삭제되거나 덮어쓴 항목의 전체 변경 이력은 별도로 저장하지 않습니다. 지원 활동의 노출 항목과 조회 권한은 미정입니다.
 
 ### 프로젝트 삭제
 
-- 프로젝트를 물리 삭제할 때 `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`, `github_repositories`를 함께 삭제합니다. 저장소에 연결된 `github_activities`, `issues`, `pull_requests`와 PR의 `pull_request_reviews`도 삭제합니다.
+- 프로젝트를 물리 삭제할 때 `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`를 함께 삭제합니다.
 - 사용자 외부 계정(`user_external_accounts`)과 기술 카탈로그(`tech_stacks`)는 유지합니다. 프로젝트나 해당 지원 내역을 이동 대상으로 삼는 알림은 기존 만료 정책을 따릅니다.
 
 ### FK 삭제 규칙
 
 | 참조되는 부모 | 부모를 참조하는 자식 | ON DELETE |
 | --- | --- | --- |
-| `projects` | `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`, `github_repositories` | `CASCADE` |
-| `github_repositories` | `github_activities`, `issues`, `pull_requests` | `CASCADE` |
+| `projects` | `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules` | `CASCADE` |
 | `tech_stacks` | `project_tech_stacks` | 카탈로그 물리 삭제 도입 시 `RESTRICT` |
-| `pull_requests` | `pull_request_reviews` | 미정. PR 단독 삭제 정책과 함께 결정 |
 
-프로젝트 삭제 시에는 같은 트랜잭션에서 해당 프로젝트의 PR 리뷰를 먼저 삭제한 뒤 프로젝트를 삭제합니다. 회원 탈퇴와 GitHub 연결 해제는 상태 변경이므로 FK 삭제 규칙이 실행되지 않습니다. 알림의 `target_type`·`target_id`는 이동 대상 참조이며, 삭제된 대상을 향하는 링크는 API에서 비활성화합니다.
+회원 탈퇴는 상태 변경이므로 FK 삭제 규칙이 실행되지 않습니다. 알림의 `target_type`·`target_id`는 이동 대상 참조이며, 삭제된 대상을 향하는 링크는 API에서 비활성화합니다.
 
 ### 개별 삭제와 상태 변경
 
@@ -262,8 +177,6 @@ S11 최근 활동은 GitHub 활동·현재 지원 상태·현재 일정과 최�
 | 읽은 알림 삭제·30일 만료 | 해당 `notifications` 행 물리 삭제 |
 | 지원 취소 | `applications` 행을 유지하고 상태를 `cancelled`로 변경 |
 | 회원 탈퇴 | `users.status`를 `withdrawn`으로 변경하고 `withdrawn_at` 기록. 연결된 기록은 보존 |
-| GitHub 계정 연결 해제 | `user_external_accounts` 행을 보존하고 `disconnected`로 변경. 저장소 연결 기록은 유지하고 해제된 계정 권한에 의존하는 동기화는 중단 |
-| 프로젝트 저장소 연결 해제 | `github_repositories` 행을 보존하고 `disconnected`로 변경. 동기화를 중단하고 기존 GitHub 기록 유지 |
 
 ## 테이블 정의
 
@@ -289,21 +202,18 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 
 탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL`로 처리합니다. 대상 컬럼과 해당 컬럼의 제약 변경은 미정입니다.
 
-### `user_external_accounts` · Google 가입·로그인 식별자 및 GitHub 연결
+### `user_external_accounts` · Google 가입·로그인 식별자
 
-하나의 외부 계정은 한 P Join 계정에만 연결합니다. 연결을 해제하지 않고 회원 탈퇴하면 기존 연결 행을 유지하여 해당 외부 계정의 신규 연결을 제한합니다.
+하나의 외부 계정은 한 P Join 계정에만 연결합니다. 회원 탈퇴 시 기존 연결 행을 유지하여 해당 외부 계정의 신규 연결을 제한합니다.
 
-관련 화면 S03, S05, S07, S09
+관련 화면 S03, S04
 
 | 필드 | 타입·제약 | 설명 |
 | --- | --- | --- |
 | `id` | UUID PK | 외부 계정 연결 식별자 |
 | `user_id` | UUID FK → users.id | 계정 소유자 |
-| `provider` | enum NOT NULL | google \| github; Google은 가입·로그인 전용으로 해제 불가, GitHub는 계정 연결 전용 |
+| `provider` | enum NOT NULL | google. 가입·로그인 전용으로 해제 불가 |
 | `provider_user_id` | string NOT NULL | 제공자의 불변 사용자 ID |
-| `provider_login / profile_url` | string NULL | GitHub 공개 ID와 프로필 링크 |
-| `avatar_url` | string NULL | GitHub 프로필 이미지 주소 |
-| `credential_ref` | string NULL | 암호화된 별도 자격 증명 저장소의 참조; 토큰 원문 금지 |
 | `status` | enum NOT NULL | connected \| expired \| disconnected |
 | `connected_at / disconnected_at` | timestamp NULL | 연결 및 해제 시각 |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
@@ -425,100 +335,14 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `created_at / expires_at` | timestamp NOT NULL | 생성 및 만료 시각; 보관 30일 |
 | `dedupe_key` | string NULL, UNIQUE | 이벤트 중복 생성 방지 |
 
-### `github_repositories` · 프로젝트의 GitHub 저장소 연결
-
-관련 화면 S07, S09, S11–S14
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 연결 식별자 |
-| `project_id` | UUID FK → projects.id, UNIQUE | 프로젝트당 저장소 연결 레코드 하나 |
-| `external_account_id` | UUID NULL, FK → user_external_accounts.id | 권한을 승인한 GitHub 계정 |
-| `github_repository_id` | string NOT NULL, UNIQUE | GitHub의 불변 저장소 ID |
-| `full_name / default_branch` | string NOT NULL / NULL | 표시용 owner/repo와 기본 브랜치 |
-| `html_url` | string NULL | GitHub 저장소 페이지 URL |
-| `visibility` | enum NULL | private \| public \| internal |
-| `created_at / updated_at` | timestamp NOT NULL | 로컬 연결 레코드의 생성·수정 시각 |
-| `status` | enum NOT NULL | connected \| expired \| disconnected \| error |
-| `connected_at / disconnected_at / last_synced_at` | timestamp NULL | 연결·해제·최근 동기화 시각 |
-
-ETag와 웹훅 전달 중복 기록은 동기화 메타데이터에, 설치 토큰은 비밀 저장소에 보관하는 제안입니다.
-
-### `github_activities` · GitHub 동기화 활동
-
-관련 화면 S09, S11
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 내부 식별자 |
-| `repository_id` | UUID FK → github_repositories.id | 연결 이력 |
-| `external_activity_id` | string NOT NULL | GitHub 측 식별자; 저장소 범위에서 유일 |
-| `actor_login` | string NULL | 외부 작성자 |
-| `activity_type` | string NOT NULL | 커밋 등 활동 유형 |
-| `occurred_at / synced_at` | timestamp NOT NULL | 발생·동기화 시각 |
-
-### `issues` · GitHub 이슈의 읽기 모델
-
-관련 화면 S13
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 내부 식별자 |
-| `repository_id` | UUID FK → github_repositories.id | 연결 이력 |
-| `github_issue_number` | int NOT NULL | 저장소 내 번호 |
-| `title / body` | string NOT NULL / text NULL | 제목 및 본문 |
-| `state` | enum NOT NULL | open \| closed |
-| `author_login / assignee_login` | string NULL | 외부 GitHub 사용자 |
-| `github_created_at / github_updated_at / closed_at` | timestamp NULL | 외부 시각 |
-| `synced_at` | timestamp NOT NULL | 마지막 동기화 시각 |
-
-### `pull_requests` · GitHub PR의 읽기 모델
-
-관련 화면 S11, S14
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 내부 식별자 |
-| `repository_id` | UUID FK → github_repositories.id | 연결 이력 |
-| `github_pr_number` | int NOT NULL | 저장소 내 번호 |
-| `author_user_id` | UUID FK → users.id | 앱 작성자 |
-| `author_login` | string NOT NULL | GitHub 작성자의 로그인 스냅샷 |
-| `title / body` | string NOT NULL / text NULL | 제목 및 설명 |
-| `base_branch / head_branch` | string NOT NULL | 기준 및 변경 브랜치 |
-| `state` | enum NOT NULL | open \| closed \| merged |
-| `head_commit_sha` | string NOT NULL | 현재 head 커밋 |
-| `github_created_at / github_updated_at / merged_at` | timestamp NULL | 외부 시각 |
-| `synced_at` | timestamp NOT NULL | 마지막 동기화 시각 |
-| `review_requests` | JSON array NOT NULL, DEFAULT [] | 현재 요청된 GitHub 리뷰어 로그인 목록; GitHub 동기화 시 교체. 제출된 리뷰는 pull_request_reviews에 저장. |
-
-### `pull_request_reviews` · PR 리뷰와 검토 커밋 이력
-
-관련 화면 S14
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 내부 식별자 |
-| `pull_request_id` | UUID FK → pull_requests.id | 대상 PR |
-| `github_review_id` | string NULL, UNIQUE | GitHub 리뷰 ID. 동기화와 웹훅 재처리 시 원격 ID로 upsert |
-| `reviewer_user_id` | UUID FK → users.id | 리뷰를 제출한 앱 사용자 |
-| `reviewer_login` | string NOT NULL | GitHub 리뷰어 로그인 스냅샷 |
-| `result` | enum NOT NULL | approved \| changes_requested |
-| `comment` | text NULL | 리뷰 코멘트 |
-| `reviewed_commit_sha` | string NOT NULL | 검토한 head 커밋 |
-| `submitted_at / synced_at` | timestamp NOT NULL | 제출·동기화 시각 |
-
 ## 유일 제약과 인덱스
 
 | 대상 | 제약·인덱스 제안 | 목적 |
 | --- | --- | --- |
 | users | login_id·email·nickname 각각 유일; NULL 자격 허용 | Google 가입자는 ID·비밀번호 없이 가입 |
-| user_external_accounts | (provider, provider_user_id) 유일; 활성 (user_id, provider) 유일; 동일 계정 재연결 시 기존 행 갱신 | Google 식별자 및 GitHub 연결 중복 방지 |
+| user_external_accounts | (provider, provider_user_id) 유일; 활성 (user_id, provider) 유일 | Google 식별자 중복 방지 |
 | applications | (project_id, applicant_id) 유일; (project_id, status, created_at) 인덱스 | 중복 지원 방지와 목록 조회 |
 | project_members · 연결·반응 | project_members, likes, bookmarks는 각 두 FK의 복합 PK | 중복 방지 |
-| github_repositories | `project_id` 및 `github_repository_id` 각각 유일 | 프로젝트당 저장소 연결 하나, 동일 원격 저장소 중복 연결 방지 |
-| issues · pull_requests | `(repository_id, github_issue_number)`와 `(repository_id, github_pr_number)` 각각 유일 | 저장소 내 번호로 조회·동기화 |
-| pull_requests | 상태·원격 갱신 시각 인덱스 | 상태 필터와 최신순 조회 |
-| github_activities · pull_request_reviews | 활동은 저장소 범위에서 원격 ID 유일; 리뷰 원격 ID 유일 | 재동기화 시 중복 방지 |
 | notifications · schedules | notifications(recipient_id, read_at, created_at), schedules(project_id, starts_at) | 알림 및 일정 조회 |
 
 `project_tech_stacks`는 기술 선택을 행 단위로 저장하므로 외래 키와 복합 기본 키가 참조 무결성 및 중복 방지를 담당합니다. 프로젝트별 기술 다중 검색은 연결 테이블에서 선택한 모든 기술 ID와 일치하는 프로젝트를 찾습니다.
@@ -536,6 +360,4 @@ ETag와 웹훅 전달 중복 기록은 동기화 메타데이터에, 설치 토�
 | 프로젝트 | `version`은 추가 제안입니다. 모집 기간으로 계산하는 상태와 생명주기 전이의 관계를 확정해야 합니다. |
 | 일정 | `scheduledAt`은 `starts_at`, `link`는 `meeting_url`에 대응합니다. API의 오프라인 링크 규칙, 플랫폼 값, 버전 검사와 물리 삭제 정책을 맞춰야 합니다. |
 | 알림 | API는 `message`와 `targetUrl`을 반환합니다. 메시지 생성 방식과 `target_type`·`target_id`를 내부 URL로 변환하는 규칙을 확정해야 합니다. 기존의 30일 만료와 읽은 알림의 개별 삭제 정책을 적용하는 안입니다. |
-| 이슈 | 이 문서의 `issues.state`는 API의 `state`와 대응합니다. 카탈로그에서 참조하는 별도 ERD의 `status` 명칭과 통일이 필요합니다. |
-| PR 리뷰 | API 읽기 모델은 `PENDING`, `COMMENTED`, `DISMISSED`도 반환하고 검토 SHA·제출 시각에 NULL을 허용합니다. 현재 승인·변경 요청 중심 저장 모델을 확장할 범위를 결정해야 합니다. |
-| GitHub 연결 | 프로젝트당 저장소 연결은 한 건으로 제한합니다. 프로젝트 저장소 연결 해제 시 `github_activities`, `issues`, `pull_requests`, `pull_request_reviews`를 보존합니다. 재연결 시 기존 레코드를 갱신할지는 미정입니다. |
+| 지원 건별 채팅 | 지원 건과 대화의 연결은 MVP 범위에 포함합니다. 참여자 변경, 메시지 스키마, 보존 및 FK 삭제 정책은 상세 설계에서 결정합니다. |
