@@ -115,12 +115,14 @@ erDiagram
         uuid recipient_id FK
         uuid actor_id FK
         string type
+        string message
+        string target_url
+        string event_id
         string target_type
         uuid target_id
         datetime read_at
         datetime created_at
         datetime expires_at
-        string dedupe_key UK
     }
     schedules {
         uuid id PK
@@ -190,9 +192,9 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | --- | --- | --- |
 | `id` | UUID PK | 사용자 식별자 |
 | `login_id` | string NULL, UNIQUE | 로컬 로그인 ID; Google 전용 계정은 비어 있을 수 있음 |
-| `email` | string NULL, UNIQUE | 정규화한 이메일; 외부 제공자의 이메일 제공 여부에 따라 NULL 가능 |
+| `email` | string NULL, UNIQUE | 앞뒤 공백을 제거하고 대소문자를 구분하지 않는 값으로 정규화. 외부 제공자의 이메일 제공 여부에 따라 NULL 가능 |
 | `password_hash` | string NULL | 로컬 인증이 있을 때만 저장; 평문 금지 |
-| `nickname` | string NOT NULL, UNIQUE | 표시 이름; 중복 검사는 서버가 최종 판정 |
+| `nickname` | string NOT NULL, UNIQUE | 앞뒤 공백 제거 후 2–20자. 대소문자를 구분하지 않는 고유성 보장 |
 | `bio` | text NULL | 소개글 |
 | `portfolio_url` | string NULL | 외부 포트폴리오 URL |
 | `profile_image_key` | string NULL | 업로드 객체 식별자; 공개 URL은 응답에서 생성 |
@@ -200,7 +202,18 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 | `withdrawn_at` | timestamp NULL | 탈퇴 시각 |
 
-탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL`로 처리합니다. 대상 컬럼과 해당 컬럼의 제약 변경은 미정입니다.
+탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL` 또는 적절한 방식으로 파기합니다. 로그인 ID·이메일·닉네임·소개·프로필 링크·사진·비밀번호 해시가 정리 대상입니다. 현재 닉네임 NOT NULL 제약을 비롯한 정리 방식의 상세 스키마는 구현 전에 확정합니다.
+
+- 회원은 소프트 삭제하여 `status=withdrawn`, `withdrawn_at`을 기록한다. 탈퇴 즉시 로그인 차단 및 전체 세션 무효화를 수행한다. 30일 후 로그인 ID·이메일·닉네임·소개·프로필 링크·사진·비밀번호 해시를 NULL 또는 적절한 방식으로 파기한다.
+- 탈퇴 직후에는 기존 로그인 ID의 고유값이 남아 있을 수 있으나, 30일 후 개인정보 정리와 고유값 해제가 완료되면 다른 계정에서 해당 ID를 재사용하도록 한다. 새 계정은 과거 계정의 권한·이력과 연결되지 않는다.
+- 30일 후 탈퇴 계정의 이메일 정리와 유일성 제약 해제가 완료되면 새 회원가입에서 이메일을 재사용할 수 있다. 새 계정은 탈퇴 계정의 과거 활동과 연결되지 않는다. 단, 이메일 소유권 미인증 정책으로 인해 주소 선점 문제가 있을 수 있다.
+- 탈퇴 계정의 닉네임 정리가 완료된 뒤 동일 닉네임 재사용을 허용한다. 중복 여부는 대소문자 구분 없이 검사하며, 이전 계정의 프로필·작성물 권한을 새 계정으로 승계하지 않는다.
+
+### `sessions` · PostgreSQL 세션 저장소
+
+- 앱 데이터베이스 내부에 별도 `sessions` 테이블을 둔다. 사용자 계정과 세션을 같은 테이블에 섞지 않는다. 세션 저장소 라이브러리의 스키마 요구사항과 충돌하지 않게 구성한다.
+- 세션 테이블 생성·변경은 앱의 Prisma 마이그레이션으로 관리한다. 운영 환경에서는 세션 저장소 라이브러리의 자동 테이블 생성을 비활성화해 배포 시 스키마 변경을 통제한다.
+- 인증에 필요한 최소값인 **`userId`, `authVersion`, `loginAt`, `lastActivityAt`**과 필요 시 CSRF 검증 정보를 저장한다. 비밀번호 원문·비밀번호 해시·이메일 원문은 세션에 중복 저장하지 않는다. 세션 ID는 추측 불가능한 난수로 발급한다.
 
 ### `user_external_accounts` · Google 가입·로그인 식별자
 
@@ -330,10 +343,15 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `recipient_id` | UUID FK → users.id | 수신자 |
 | `actor_id` | UUID NULL, FK → users.id | 행위자; 시스템 알림은 NULL |
 | `type` | string NOT NULL | 알림 유형 |
+| `message` | string | 생성 시 확정된 안내 문구 |
+| `target_url` | string | 서버가 생성한 앱 내부 경로 |
+| `event_id` | string | 지원 상태 변경 사건 식별자. 재시도 시 같은 값 사용 |
 | `target_type / target_id` | string / UUID NULL | 앱 내부 이동 대상; 허용 목록으로 검증 |
 | `read_at` | timestamp NULL | NULL은 읽지 않음 |
 | `created_at / expires_at` | timestamp NOT NULL | 생성 및 만료 시각; 보관 30일 |
-| `dedupe_key` | string NULL, UNIQUE | 이벤트 중복 생성 방지 |
+
+- 알림을 만들 때 완성된 `message` 문자열을 저장한다. 이후 프로젝트명이나 닉네임이 수정되어도 기존 알림 문구를 무조건 다시 계산하지 않는다. 단, 개인정보 파기 대상 문자열이 남았다면 정리 정책이 우선한다.
+- 알림 생성 시 서버에서 만든 **`targetUrl`**을 저장한다. 프론트가 임의 외부 URL을 생성하거나 입력값 그대로 링크로 사용하지 않도록 한다. 링크를 눌렀을 때 대상 존재·현재 권한을 재검증한다.
 
 ## 유일 제약과 인덱스
 
@@ -343,6 +361,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | user_external_accounts | (provider, provider_user_id) 유일; 활성 (user_id, provider) 유일 | Google 식별자 중복 방지 |
 | applications | (project_id, applicant_id) 유일; (project_id, status, created_at) 인덱스 | 중복 지원 방지와 목록 조회 |
 | project_members · 연결·반응 | project_members, likes, bookmarks는 각 두 FK의 복합 PK | 중복 방지 |
+| notifications | (event_id, recipient_id) UNIQUE | 같은 지원 이벤트의 수신자별 알림 중복 방지 |
 | notifications · schedules | notifications(recipient_id, read_at, created_at), schedules(project_id, starts_at) | 알림 및 일정 조회 |
 
 `project_tech_stacks`는 기술 선택을 행 단위로 저장하므로 외래 키와 복합 기본 키가 참조 무결성 및 중복 방지를 담당합니다. 프로젝트별 기술 다중 검색은 연결 테이블에서 선택한 모든 기술 ID와 일치하는 프로젝트를 찾습니다.
@@ -359,5 +378,5 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | 멤버 | `OWNER`·`MEMBER` 권한과 소유권 이전을 정할 때 `projects.owner_id`가 같은 프로젝트의 멤버를 가리키도록 유지합니다. |
 | 프로젝트 | `version`은 추가 제안입니다. 모집 기간으로 계산하는 상태와 생명주기 전이의 관계를 확정해야 합니다. |
 | 일정 | `scheduledAt`은 `starts_at`, `link`는 `meeting_url`에 대응합니다. API의 오프라인 링크 규칙, 플랫폼 값, 버전 검사와 물리 삭제 정책을 맞춰야 합니다. |
-| 알림 | API는 `message`와 `targetUrl`을 반환합니다. 메시지 생성 방식과 `target_type`·`target_id`를 내부 URL로 변환하는 규칙을 확정해야 합니다. 기존의 30일 만료와 읽은 알림의 개별 삭제 정책을 적용하는 안입니다. |
+| 알림 | API는 `message`와 `targetUrl`을 반환합니다. 완성된 문구와 허용된 내부 경로를 생성 시 저장합니다. 대상 참조는 삭제 여부 확인에 사용합니다. 30일 만료와 읽은 알림의 개별 삭제 정책을 적용합니다. |
 | 지원 건별 채팅 | 지원 건과 대화의 연결은 MVP 범위에 포함합니다. 참여자 변경, 메시지 스키마, 보존 및 FK 삭제 정책은 상세 설계에서 결정합니다. |
