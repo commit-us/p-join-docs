@@ -75,7 +75,6 @@ erDiagram
         date recruitment_end_date
         string lifecycle_status
         int version
-        datetime deleted_at
         json weekly_goals
         uuid goals_updated_by FK
         datetime goals_updated_at
@@ -236,6 +235,36 @@ erDiagram
 
 S11 최근 활동은 GitHub 활동·현재 지원 상태·현재 일정과 최근 목표 수정 정보를 합쳐 조회합니다. 각 항목은 원본 종류와 ID를 조합해 식별합니다. 삭제되거나 덮어쓴 과거 활동은 표시할 수 없으며 별도 전체 이력은 저장하지 않습니다.
 
+### 프로젝트 삭제
+
+- 프로젝트를 물리 삭제할 때 `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`, `github_repositories`를 함께 삭제합니다. 저장소에 연결된 `github_activities`, `issues`, `pull_requests`와 PR의 `pull_request_reviews`도 삭제합니다.
+- 사용자 외부 계정(`user_external_accounts`)과 기술 카탈로그(`tech_stacks`)는 유지합니다. 프로젝트나 해당 지원 내역을 이동 대상으로 삼는 알림은 기존 만료 정책을 따릅니다.
+
+### FK 삭제 규칙
+
+| 참조되는 부모 | 부모를 참조하는 자식 | ON DELETE |
+| --- | --- | --- |
+| `projects` | `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`, `github_repositories` | `CASCADE` |
+| `github_repositories` | `github_activities`, `issues`, `pull_requests` | `CASCADE` |
+| `tech_stacks` | `project_tech_stacks` | 카탈로그 물리 삭제 도입 시 `RESTRICT` |
+| `pull_requests` | `pull_request_reviews` | 미정. PR 단독 삭제 정책과 함께 결정 |
+
+프로젝트 삭제 시에는 같은 트랜잭션에서 해당 프로젝트의 PR 리뷰를 먼저 삭제한 뒤 프로젝트를 삭제합니다. 회원 탈퇴와 GitHub 연결 해제는 상태 변경이므로 FK 삭제 규칙이 실행되지 않습니다. 알림의 `target_type`·`target_id`는 이동 대상 참조이며, 삭제된 대상을 향하는 링크는 API에서 비활성화합니다.
+
+### 개별 삭제와 상태 변경
+
+| 동작 | 처리 |
+| --- | --- |
+| 좋아요·북마크 취소 | 해당 사용자와 프로젝트의 연결 행만 물리 삭제 |
+| 프로젝트 기술 선택 해제 | `project_tech_stacks` 행만 물리 삭제하고 기술 카탈로그 유지 |
+| 팀 나가기·강퇴 | `project_members` 행만 물리 삭제하고 지원 기록 유지. 현재 소유자의 멤버 행은 소유권 이전 후 삭제 |
+| 위클리 일정 삭제 | 해당 `schedules` 행 물리 삭제 |
+| 읽은 알림 삭제·30일 만료 | 해당 `notifications` 행 물리 삭제 |
+| 지원 취소 | `applications` 행을 유지하고 상태를 `cancelled`로 변경 |
+| 회원 탈퇴 | `users.status`를 `withdrawn`으로 변경하고 `withdrawn_at` 기록. 연결된 기록은 보존 |
+| GitHub 계정 연결 해제 | `user_external_accounts` 행을 보존하고 `disconnected`로 변경. 저장소 연결 기록은 유지하고 해제된 계정 권한에 의존하는 동기화는 중단 |
+| 프로젝트 저장소 연결 해제 | `github_repositories` 행을 보존하고 `disconnected`로 변경. 동기화를 중단하고 기존 GitHub 기록 유지 |
+
 ## 테이블 정의
 
 PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
@@ -258,7 +287,11 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 | `withdrawn_at` | timestamp NULL | 탈퇴 시각 |
 
+탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL`로 처리합니다. 대상 컬럼과 해당 컬럼의 제약 변경은 미정입니다.
+
 ### `user_external_accounts` · Google 가입·로그인 식별자 및 GitHub 연결
+
+하나의 외부 계정은 한 P Join 계정에만 연결합니다. 연결을 해제하지 않고 회원 탈퇴하면 기존 연결 행을 유지하여 해당 외부 계정의 신규 연결을 제한합니다.
 
 관련 화면 S03, S05, S07, S09
 
@@ -315,7 +348,6 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `lifecycle_status` | enum NOT NULL | active \| completed \| stopped; 완료·중단 프로젝트는 지원 불가 |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 | `version` **제안** | int | 낙관적 잠금을 도입하면 수정·상태 전이에 사용 |
-| `deleted_at` **제안** | timestamp NULL | 논리 삭제 시각 및 조회 제외 기준 |
 | `weekly_goals` | JSON object NULL | 현재 주 목표: {weekStartDate, items:[string]}; 이전 주 목표는 저장하지 않음. |
 | `goals_updated_by / goals_updated_at` | UUID NULL / timestamp NULL | 최근 목표 수정자와 수정 시각; 활동 표시용. |
 
@@ -348,6 +380,8 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `role` **제안** | enum | API의 `OWNER`·`MEMBER`. 저장하거나 `projects.owner_id`에서 계산할지 결정 필요 |
 
 ### `likes` / `bookmarks` · 좋아요와 북마크
+
+회원 탈퇴 시 기존 `likes` 행은 유지합니다.
 
 관련 화면 S01, S02, S06
 
@@ -499,9 +533,9 @@ ETag와 웹훅 전달 중복 기록은 동기화 메타데이터에, 설치 토�
 | 사용자 | `avatarUrl`은 `profile_image_key`로 만든 공개 URL에 대응합니다. `websiteUrl`과 기존 `portfolio_url`을 같은 필드로 다룰지 결정해야 합니다. |
 | 지원 | API의 `ACCEPTED`는 기존 ERD의 `approved`에 해당합니다. 승인 시 지원 상태 갱신과 멤버 등록은 같은 트랜잭션에서 처리하는 안입니다. 재지원과 대량 거절의 조건은 검토 중입니다. |
 | 멤버 | `OWNER`·`MEMBER` 권한과 소유권 이전을 정할 때 `projects.owner_id`가 같은 프로젝트의 멤버를 가리키도록 유지합니다. |
-| 프로젝트 | `version`과 `deleted_at`은 추가 제안입니다. 모집 기간으로 계산하는 상태와 생명주기 전이의 관계를 확정해야 합니다. |
+| 프로젝트 | `version`은 추가 제안입니다. 모집 기간으로 계산하는 상태와 생명주기 전이의 관계를 확정해야 합니다. |
 | 일정 | `scheduledAt`은 `starts_at`, `link`는 `meeting_url`에 대응합니다. API의 오프라인 링크 규칙, 플랫폼 값, 버전 검사와 물리 삭제 정책을 맞춰야 합니다. |
 | 알림 | API는 `message`와 `targetUrl`을 반환합니다. 메시지 생성 방식과 `target_type`·`target_id`를 내부 URL로 변환하는 규칙을 확정해야 합니다. 기존의 30일 만료와 읽은 알림의 개별 삭제 정책을 적용하는 안입니다. |
 | 이슈 | 이 문서의 `issues.state`는 API의 `state`와 대응합니다. 카탈로그에서 참조하는 별도 ERD의 `status` 명칭과 통일이 필요합니다. |
 | PR 리뷰 | API 읽기 모델은 `PENDING`, `COMMENTED`, `DISMISSED`도 반환하고 검토 SHA·제출 시각에 NULL을 허용합니다. 현재 승인·변경 요청 중심 저장 모델을 확장할 범위를 결정해야 합니다. |
-| GitHub 연결 | 프로젝트당 저장소 연결은 한 건으로 제한합니다. 연결 해제 뒤 저장소·PR·리뷰 데이터 보존 기간과 재연결 시 기존 레코드를 갱신할지 결정해야 합니다. |
+| GitHub 연결 | 프로젝트당 저장소 연결은 한 건으로 제한합니다. 프로젝트 저장소 연결 해제 시 `github_activities`, `issues`, `pull_requests`, `pull_request_reviews`를 보존합니다. 재연결 시 기존 레코드를 갱신할지는 미정입니다. |
