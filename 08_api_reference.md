@@ -45,6 +45,19 @@ P Join의 팀 검토용 HTTP API 설계입니다. 요청·응답 필드, 예시�
 - CSRF 토큰은 회원가입·로그인·로그아웃 및 기타 상태 변경 요청에서 검사한다. 프로필 수정, 비밀번호 변경, 알림 읽음·삭제도 포함한다. 조회용 안전한 GET과는 구분한다.
 - 프론트는 **`GET /api/auth/csrf-token`**으로 토큰을 요청하고, 상태 변경 API 호출 시 `X-CSRF-Token` 헤더로 전송한다. 토큰은 사용자 세션 또는 서버의 검증 정보에 결합되며, 인증 실패·세션 갱신 후에는 새 토큰을 사용하도록 처리한다.
 
+### 이미지 업로드 계약
+
+프로필 이미지와 프로젝트 대표 이미지는 아래 공통 계약을 사용합니다.
+
+- **업로드 경로** 인증된 API 서버가 `multipart/form-data`의 `image` 필드를 받습니다. 객체 저장소 직접 업로드는 사용하지 않으며 상태 변경 요청에는 공통 CSRF 토큰·Origin 검증을 적용합니다.
+- **허용 파일** JPEG·PNG, 5MB 이하, 가로·세로 각각 4096px 이하만 허용합니다. 빈 파일, GIF, SVG와 디코딩할 수 없는 이미지는 거부합니다.
+- **검증·변환** 확장자와 클라이언트가 보낸 MIME을 신뢰하지 않고 파일 시그니처와 디코딩 가능 여부를 확인합니다. 검증 후 EXIF 등 메타데이터를 제거한 WebP로 재인코딩하며 원본은 보관하지 않습니다.
+- **객체 키** 원본 파일명은 사용하지 않습니다. 서버가 UUID를 생성해 프로필은 `users/{userId}/avatars/{uuid}.webp`, 프로젝트는 `projects/{projectId}/covers/{uuid}.webp`로 저장합니다.
+- **DB·응답** DB에는 객체 키만 저장합니다. `avatarUrl`과 `coverImageUrl`은 저장된 키로부터 생성한 지속 접근 가능한 공개 URL이며 업로드 객체가 없으면 `null`입니다.
+- **교체 순서** 권한과 일반 입력값 검증 → 신규 이미지 검증·재인코딩 → 신규 객체 저장 → DB 객체 키 변경 → 기존 객체 삭제 순서로 처리합니다. DB 변경이 실패하면 신규 객체를 삭제하고 기존 이미지와 DB 값을 유지합니다.
+- **삭제 실패** DB 변경 성공 뒤 기존 객체 삭제가 실패해도 요청은 성공으로 처리합니다. 실패한 객체 키를 기록해 재시도하며 프로젝트 하드 딜리트와 회원 개인정보 파기에도 같은 원칙을 적용합니다.
+- **오류** 잘못되거나 손상된 파일은 `400 INVALID_FILE`, 제한 초과는 `413 FILE_TOO_LARGE`, 객체 저장소의 일시 장애는 `503 STORAGE_UNAVAILABLE`을 사용합니다. 인증·권한 오류는 공통 `401 UNAUTHENTICATED`·`403 FORBIDDEN` 계약을 따릅니다.
+
 - 공개 프로젝트 데이터만 공유 캐시 후보로 두고, 개인 상태가 합쳐진 최종 응답은 Cache-Control: private, no-store로 반환한다.
 
 ## API 목록
@@ -159,14 +172,14 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 #### `POST /api/users/me/avatar` · 프로필 사진 등록·변경
 
-이미지를 검사한 뒤 전용 스토리지에 저장합니다.
+공통 [이미지 업로드 계약](#이미지-업로드-계약)에 따라 이미지를 검사하고 저장합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **요청 본문** multipart image (PNG/JPG, ≤5 MB)
+- **요청 본문** `multipart/form-data`, `image` (JPEG/PNG, ≤5MB, 각 변 ≤4096px)
 - **대표 성공 응답** 200 {avatarUrl}
-- **검증·동작** 실제 MIME·시그니처 검증, 이미지 재인코딩, 안전한 무작위 파일명. 400 INVALID_FILE · 413 FILE_TOO_LARGE.
-- **오류 응답** `400` `INVALID_FILE` · `401` `UNAUTHENTICATED` · `413` `FILE_TOO_LARGE`
+- **검증·동작** 실제 파일 시그니처·해상도 검증, 메타데이터 제거, WebP 재인코딩, UUID 객체 키 생성. 교체 실패 시 기존 이미지를 유지합니다.
+- **오류 응답** `400` `INVALID_FILE` · `401` `UNAUTHENTICATED` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
 #### `PATCH /api/users/me/password` · 비밀번호 변경
 
@@ -197,11 +210,11 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **요청 본문** title, description, detailTitle?, detailDescription?, coverImageUrl?, recruitmentStartAt?, recruitmentEndAt?, techStackIds?
+- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentStartAt?, recruitmentEndAt?, techStackIds?
 - **대표 성공 응답** 201 프로젝트 및 기술 스택
-- **검증·동작** title 2–100자, description 10–5000자. 모집 시작·마감은 둘 다 입력하거나 생략, 시작≤마감. techStackIds 중복 없이 최대 10개. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK · 409 IDEMPOTENCY_CONFLICT.
+- **검증·동작** title 2–100자, description 10–5000자. 모집 시작·마감은 둘 다 입력하거나 생략, 시작≤마감. techStackIds 중복 없이 최대 10개. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)을 적용합니다. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK / INVALID_FILE · 409 IDEMPOTENCY_CONFLICT.
 - **계약 메모** Projects의 생성 응답 예시는 기술 항목에 ID와 이름을 사용합니다. 기술 연결 문서는 displayOrder도 예시로 제공합니다.
-- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `409` `IDEMPOTENCY_CONFLICT`
+- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `409` `IDEMPOTENCY_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
 #### `GET /api/projects/me` · 내 프로젝트 목록
 
@@ -235,10 +248,10 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - **권한** 소유자
 - **명세** 문서 제안
-- **요청 본문** 수정 필드 일부 + techStackIds? + version?
+- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version?
 - **대표 성공 응답** 200 수정된 프로젝트
-- **검증·동작** version은 ERD 추가 제안. 기술 FK·중복·최대 10개 확인, 전체 트랜잭션. 400 · 401 · 403 · 404 · 409 VERSION_CONFLICT.
-- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_PROJECT_ID` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `404` `PROJECT_NOT_FOUND` · `409` `VERSION_CONFLICT`
+- **검증·동작** version은 ERD 추가 제안. 기술 FK·중복·최대 10개 확인, 전체 트랜잭션. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)에 따라 교체하고 DB 변경 실패 시 기존 이미지를 유지합니다.
+- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_PROJECT_ID · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `404` `PROJECT_NOT_FOUND` · `409` `VERSION_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
 #### `PATCH /api/projects/{projectId}/status` · 프로젝트 상태 변경
 
@@ -707,7 +720,7 @@ P Join에서 발생한 지원 상태·일정·목표 관련 활동을 최신순 
 - **인증·오류 규칙 (합의 완료, 세부 명세 동기화 필요)** P Join 내부 보호 API의 HttpOnly 세션 쿠키, 상태 변경 시 CSRF·Origin 검증, 401 `UNAUTHENTICATED` / 403 `FORBIDDEN`, 오류 JSON `{error:{code,message,requestId?}}`로 확정했습니다. 카탈로그와 도메인별 기존 예시에 남은 Bearer·평면 오류·기타 오류 봉투 표현은 수정해야 합니다. **성공 응답 JSON 형식** 통일은 별도 미확정 항목입니다.
 - **경로 버전 및 회원관리** `/api`와 루트 상대 경로가 혼재합니다. Applications·Members의 세부 API는 ERD 기반 초안으로 제안했으며 상태값·역할·승인 권한이 필요합니다.
 - **Projects 스키마·상태** `version`, 상태 전이 및 모집 기간과 lifecycleStatus 관계는 추가 제안입니다. 모집 상태를 종료 상태와 분리할지 합의가 필요합니다.
-- **ERD와 API 필드 불일치** Users API의 `avatarUrl`은 ERD의 `profile_image_key`로 만든 공개 URL입니다. `websiteUrl`과 `portfolio_url`의 매핑은 동일한 프로필 링크를 가리킵니다. Notifications API의 `message`·`targetUrl`은 알림 생성 시 저장한 값입니다. S11 Schedule은 `scheduledAt/link`, ERD는 `startsAt/endsAt/meetingUrl`입니다.
+- **ERD와 API 필드 매핑** Users API의 `avatarUrl`은 ERD의 `profile_image_key`, Projects API의 `coverImageUrl`은 `cover_image_key`로 만든 공개 URL입니다. `websiteUrl`과 `portfolio_url`의 매핑은 동일한 프로필 링크를 가리킵니다. Notifications API의 `message`·`targetUrl`은 알림 생성 시 저장한 값입니다. S11 Schedule은 `scheduledAt/link`, ERD는 `startsAt/endsAt/meetingUrl`입니다.
 - **ERD 관계와 보존 정책** 승인 인원·자격, applications 중복 지원 제약, 멤버/owner 전환 및 연관 데이터 삭제를 확정해야 합니다.
 - **REST·GraphQL 및 캐시** REST를 기본으로 하고 GraphQL은 측정된 병목에서만 검토합니다. ETag/If-None-Match와 304, `Retry-After` 우선·제한된 지수 backoff를 적용합니다.
 - **응답 필드·삭제·만료 정책** Notifications API의 읽음 전용 삭제와 30일 만료, Schedules 물리 삭제 규칙을 실제 FK/운영 정책과 맞춰야 합니다.

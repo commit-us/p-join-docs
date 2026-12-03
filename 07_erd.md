@@ -58,7 +58,7 @@ erDiagram
         text description
         string detail_title
         text detail_description
-        string cover_image_url
+        string cover_image_key
         date recruitment_start_date
         date recruitment_end_date
         string lifecycle_status
@@ -266,7 +266,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `title` | string NOT NULL | 프로젝트 제목 |
 | `description` | text NOT NULL | 상세 설명; 목록 요약은 이 값에서 파생 |
 | `detail_title / detail_description` | string NULL / text NULL | 프로젝트 상세 페이지의 세부 제목과 설명 |
-| `cover_image_url` | string NULL | 프로젝트 대표 이미지 주소 |
+| `cover_image_key` | string NULL | 업로드 객체 식별자; 공개 URL은 응답에서 생성 |
 | `recruitment_start_date / recruitment_end_date` | date NULL | 둘 다 NULL 또는 둘 다 설정; 시작일 ≤ 마감일 |
 | `lifecycle_status` | enum NOT NULL | active \| completed \| stopped; 완료·중단 프로젝트는 지원 불가 |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
