@@ -7,7 +7,7 @@
 | 유형 | 용도 | 예시 |
 | --- | --- | --- |
 | `feat` | 기능 추가·변경 | `feat/42-project-search` |
-| `fix` | 버그 수정 | `fix/github-link-state` |
+| `fix` | 버그 수정 | `fix/project-filter-state` |
 | `docs` | 문서 변경 | `docs/split-project-specs` |
 | `refactor` | 동작을 유지하는 코드 구조 개선 | `refactor/project-filters` |
 | `test` | 테스트 추가·수정 | `test/application-cancel` |
