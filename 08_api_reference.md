@@ -85,8 +85,8 @@ P Join의 팀 검토용 HTTP API 설계입니다. 요청·응답 필드, 예시�
 - **명세** 문서 제안
 - **요청 본문** loginId, password, email, nickname
 - **대표 성공 응답** 201 Created + HttpOnly 세션 쿠키
-- **검증·동작** loginId: 소문자·숫자·밑줄 4–20자, password 8–128자, nickname 2–20자. 이메일은 형식·중복만 확인하며 소유권 인증은 하지 않습니다. Argon2id 해시. 가입 후 인증 세션을 생성합니다. 계정 생성 후 세션 저장만 실패하면 503 SERVICE_UNAVAILABLE을 반환하며 로그인 화면으로 안내합니다. 400 INVALID_INPUT · 409 DUPLICATE_ACCOUNT.
-- **오류 응답** `400` `INVALID_INPUT` · `409` `DUPLICATE_ACCOUNT` · `503` `SERVICE_UNAVAILABLE`
+- **검증·동작** loginId: 소문자·숫자·밑줄 4–20자, password 8–128자, nickname 2–20자. 이메일은 형식·최대 320자·중복만 확인하며 소유권 인증은 하지 않습니다. Argon2id 해시. 가입 후 인증 세션을 생성합니다. 계정 생성 후 세션 저장만 실패하면 `503 SIGNUP_SESSION_FAILED`를 반환하며 로그인 화면으로 안내합니다. 400 INVALID_INPUT · 409 DUPLICATE_ACCOUNT.
+- **오류 응답** `400` `INVALID_INPUT` · `409` `DUPLICATE_ACCOUNT` · `503` `SIGNUP_SESSION_FAILED`
 
 - 이메일은 앞뒤 공백을 제거하고 대소문자 차이만 있는 주소를 중복으로 취급한다. 조회·중복 검사가 일관되도록 정규화한 비교 키 또는 그에 상응하는 DB 고유 제약을 적용한다. 원본 주소 표시가 필요한 경우 비교값과 분리할 수 있다.
 - 닉네임은 대소문자 비구분으로 중복 검사한다. 닉네임을 2~20자로 제한하고 앞뒤 공백을 제거한 결과로 검증하며, DB에 동일 기준의 고유 제약을 둔다.
