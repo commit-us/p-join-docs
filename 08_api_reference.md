@@ -68,8 +68,8 @@ P Join의 팀 검토용 HTTP API 설계입니다. 요청·응답 필드, 예시�
 - [프로젝트](#api-group-2)
 - [지원·멤버](#api-group-3)
 - [알림](#api-group-4)
-- [대시보드·일정·활동](#api-group-5)
-- [지원 건별 채팅](#api-group-6)
+- [대시보드·활동](#api-group-5)
+- [프로젝트 1:1 채팅](#api-group-6)
 
 <a id="api-group-1"></a>
 
@@ -146,7 +146,7 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - **권한** 공개 범위 정책 미정
 - **명세** 문서 제안
-- **관련 화면** S10, S11 · F13, F15
+- **관련 화면** S08, S10, S11 · F11, F13, F15
 - **대표 성공 응답** 200 사용자 공개 프로필
 - **검증·동작** S11 문서는 이 경로를 다른 파트의 프로필 API로 참조합니다. Users 명세에는 타인 프로필 조회 계약이 없으므로 공개 필드·인가·prefix를 추가로 확정해야 합니다.
 - **계약 메모** 팀원 카드에서 접근하는 공개 프로필의 필드와 조회 권한은 검토안입니다.
@@ -210,26 +210,26 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentStartAt?, recruitmentEndAt?, techStackIds?
+- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentEndAt?, techStackIds?
 - **대표 성공 응답** 201 프로젝트 및 기술 스택
-- **검증·동작** title 2–100자, description 10–5000자. 모집 시작·마감은 둘 다 입력하거나 생략, 시작≤마감. techStackIds 중복 없이 최대 10개. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)을 적용합니다. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK / INVALID_FILE · 409 IDEMPOTENCY_CONFLICT.
+- **검증·동작** title 2–100자, description 10–5000자. 모집 마감일을 생략하면 상시 모집. techStackIds 중복 없이 최대 10개. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)을 적용합니다. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK / INVALID_FILE · 409 IDEMPOTENCY_CONFLICT.
 - **계약 메모** Projects의 생성 응답 예시는 기술 항목에 ID와 이름을 사용합니다. 기술 연결 문서는 displayOrder도 예시로 제공합니다.
 - **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `409` `IDEMPOTENCY_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
 #### `GET /api/projects/me` · 내 프로젝트 목록
 
-소유 프로젝트를 페이지 단위로 조회합니다.
+소유 프로젝트를 페이지 단위로 조회합니다. S08·S09에서 사용할 프로젝트 기간과 협업 공간을 항목에 포함합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
 - **쿼리** page=1, size=20 (max 100), sort=createdAt_desc, status?
-- **대표 성공 응답** 200 {items,page,size,total,totalPages}
+- **대표 성공 응답** 200 {items,page,size,total,totalPages}. 항목에 프로젝트 기간과 협업 공간을 포함합니다.
 - **검증·동작** 400 INVALID_PAGINATION.
 - **오류 응답** `400` `INVALID_PAGINATION` · `401` `UNAUTHENTICATED`
 
 #### `GET /api/projects/{projectId}` · 공개 프로젝트 상세
 
-프로젝트 내용, 모집 정보, 기술 스택, 오너의 공개 정보와 전체 좋아요 수를 조회합니다.
+프로젝트 내용, 모집 정보, 기술 스택, 공고주의 공개 정보와 전체 좋아요 수를 조회합니다. S02 프로필 모달에는 사용자 공개 프로필 조회를 사용합니다. S08·S09는 소유 프로젝트 데이터에서 프로젝트 기간과 협업 공간을 조회합니다.
 
 - **권한** 공개
 - **명세** 문서 제안
@@ -248,8 +248,9 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - **권한** 소유자
 - **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version?
-- **대표 성공 응답** 200 수정된 프로젝트
+- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version? + recruitmentEndAt? + projectStartDate? + projectEndDate? + collaborationLinks?
+- **대표 성공 응답** 200 수정된 프로젝트 및 프로젝트 기간·협업 공간
+- **기간·협업 공간** `recruitmentEndAt`을 비워 저장하면 상시 모집이며, 필드를 생략하면 기존 값을 유지합니다. 프로젝트 시작일과 종료일을 모두 설정하면 시작일은 종료일 이하여야 합니다. 협업 공간은 제목과 유효한 URL을 가진 `{title,url}` 목록으로 최대 4개이며, 빈 목록을 저장하면 모두 제거합니다.
 - **검증·동작** version은 ERD 추가 제안. 기술 FK·중복·최대 10개 확인, 전체 트랜잭션. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)에 따라 교체하고 DB 변경 실패 시 기존 이미지를 유지합니다.
 - **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_PROJECT_ID · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `404` `PROJECT_NOT_FOUND` · `409` `VERSION_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
@@ -399,14 +400,14 @@ ERD의 applications 행을 생성합니다.
 
 #### `GET /api/projects/{projectId}/applications` · 프로젝트 지원자 목록
 
-프로젝트에 접수된 지원을 조회합니다.
+프로젝트의 대기 지원자, 현재 승인 멤버, 거절·강퇴 이력을 조회합니다.
 
 - **권한** 프로젝트 OWNER
 - **명세** ERD 초안
 - **관련 화면** S10 · F13
-- **쿼리** status?, page=1, size=20
+- **쿼리** q? (닉네임), status?, page=1, size=20
 - **대표 성공 응답** 200 {items,total,page,size}
-- **검증·동작** applicantId, status, handledAt 및 생성시각 반환 제안. 상태 enum과 정렬 기준 확정 필요.
+- **검증·동작** 닉네임 검색은 모든 상태에 적용합니다. 현재 승인 멤버를 페이지 분할 전에 우선 정렬합니다. 현재 멤버 여부와 강퇴 이력을 지원 승인·거절 상태와 구별할 수 있어야 합니다.
 - **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` `PROJECT_NOT_FOUND`
 
 #### `GET /api/me/applications` · 내 지원 내역
@@ -612,22 +613,22 @@ OWNER가 멤버의 role을 변경합니다.
 - 일괄 거절 등에서 실제로 상태가 변경된 지원 건마다 한 번만 알림을 만든다. 동일 요청이 재시도되거나 이미 처리된 지원을 다시 건드릴 경우 새 알림을 중복 생성하지 않는다. 상태 변경과 이벤트 생성의 일관성을 확보하고 실패를 안전하게 재시도할 수 있도록 한다.
 - 만료 레코드를 삭제하는 배치 작업을 **매일 03:00(KST)**에 실행한다. 해당 시각 이전에도 조회 API에서는 만료 항목이 보이지 않도록 한다. 대량 삭제가 한 번에 몰리면 일정 건수씩 나누어 처리할 수 있다.
 
-### 대시보드·일정·활동
+### 대시보드·활동
 
 #### `GET /projects/{projectId}/dashboard` · 프로젝트 대시보드
 
-프로젝트·주간 목표·P Join 최근 활동·멤버·다음 일정을 묶어 반환합니다.
+프로젝트·주간 목표·P Join 최근 활동·멤버을 묶어 반환합니다.
 
 - **권한** OWNER, MEMBER
 - **명세** 문서 제안
 - **관련 화면** S11 · F15
-- **대표 성공 응답** 200 {project,weeklyGoal,latestActivity,members,nextSchedule,meta}
-- **검증·동작** nextSchedule 없으면 null. 캐시 TTL 60초 제안, 변경 이벤트에 무효화. 원문 경로 prefix 없음.
+- **대표 성공 응답** 200 {project,weeklyGoal,latestActivity,members,meta}
+- **검증·동작** 캐시 TTL 60초 제안, 변경 이벤트에 무효화. 원문 경로 prefix 없음.
 - **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` `PROJECT_NOT_FOUND`
 
 #### `GET /projects/{projectId}/activities` · 최근 활동 목록
 
-P Join에서 발생한 지원 상태·일정·목표 관련 활동을 최신순 커서로 조회합니다.
+P Join에서 발생한 지원 상태·목표 관련 활동을 최신순 커서로 조회합니다.
 
 - **권한** OWNER, MEMBER
 - **명세** 문서 제안
@@ -637,62 +638,11 @@ P Join에서 발생한 지원 상태·일정·목표 관련 활동을 최신순 
 - **검증·동작** 지원 활동의 노출 항목·열람 범위와 활동 유형 값은 미정입니다.
 - **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` `PROJECT_NOT_FOUND`
 
-#### `GET /projects/{projectId}/schedules` · 일정 목록
-
-프로젝트 일정을 scheduledAt 오름차순으로 조회합니다.
-
-- **권한** OWNER, MEMBER
-- **명세** 문서 제안
-- **관련 화면** S11 · F15
-- **쿼리** from?, to?, include=past?
-- **대표 성공 응답** 200 {items:[Schedule]}
-- **검증·동작** from/to 생략 시 오늘부터 30일.
-- **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` `PROJECT_NOT_FOUND`
-
-#### `POST /projects/{projectId}/schedules` · 일정 등록
-
-새 프로젝트 일정을 만듭니다.
-
-- **권한** OWNER (제안)
-- **명세** 문서 제안
-- **관련 화면** S11 · F15
-- **요청 본문** scheduledAt, platform, link?, title?
-- **대표 성공 응답** 201 Schedule + Location
-- **검증·동작** 시간은 현재 이후. platform: ZOOM, GOOGLE_MEET, DISCORD, SLACK, OFFLINE, ETC. OFFLINE 외 link 필수, https:// 최대 500자. title 기본값 “다음 위클리 일정”, 최대 100자. 403 FORBIDDEN_OWNER_ONLY · 422 SCHEDULE_IN_PAST.
-- **오류 응답** `401` 로그인 필요 · `403` `FORBIDDEN_OWNER_ONLY` · `404` `PROJECT_NOT_FOUND` · `422` `SCHEDULE_IN_PAST` 일정 시각이 과거임
-
-#### `PATCH /projects/{projectId}/schedules/{scheduleId}` · 일정 수정
-
-바뀐 필드만 낙관적 잠금으로 수정합니다.
-
-- **권한** OWNER (제안)
-- **명세** 문서 제안
-- **관련 화면** S11 · F15
-- **요청 본문** version 필수 + scheduledAt/platform/link/title 일부
-- **대표 성공 응답** 200 Schedule, version +1
-- **검증·동작** 버전 불일치: 409 SCHEDULE_VERSION_CONFLICT + details.currentVersion/current. 캐시 무효화.
-- **계약 메모** 수정할 값만 전달합니다. 진행 방식을 바꿀 때는 최종 일정의 링크 조건을 함께 확인합니다.
-- **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` 일정을 찾을 수 없음 · `422` `SCHEDULE_IN_PAST` 일정 시각이 과거임 · `409` `SCHEDULE_VERSION_CONFLICT` 일정 버전 충돌 · 응답 구조 초안
-
-#### `DELETE /projects/{projectId}/schedules/{scheduleId}` · 일정 삭제
-
-일정을 물리 삭제합니다.
-
-- **권한** OWNER (제안)
-- **명세** 문서 제안
-- **관련 화면** S11 · F15
-- **쿼리** version 필수 query
-- **대표 성공 응답** 204 No Content
-- **검증·동작** 복구 불가. 삭제 후 404 또는 멱등 204는 팀 결정. 버전 불일치 409.
-- **계약 메모** 이미 삭제된 일정에 대한 404 또는 204 정책은 팀 확인이 필요합니다.
-- **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `409` `SCHEDULE_VERSION_CONFLICT` 일정 버전 충돌 · 응답 구조 초안
-
-
 <a id="api-group-6"></a>
 
-### 지원 건별 채팅
+### 프로젝트 1:1 채팅
 
-지원자와 공고주가 지원 건별로 1:1 메시지를 조회하고 전송합니다. API 경로, 요청·응답, 참여자 변경, 상태별 권한, 읽음·알림, 갱신과 보존 정책은 상세 설계에서 확정합니다.
+S02에서는 기존 지원 건별 1:1 채팅을 사용합니다. S08·S10에서는 프로젝트 공고주가 다른 현재 멤버와 1:1 채팅할 수 있습니다. API 경로, 요청·응답, 참여자 변경, 상태별 권한, 읽음·알림, 갱신과 보존 정책은 상세 설계에서 확정합니다.
 
 <a id="replaced-endpoints"></a>
 
@@ -720,7 +670,7 @@ P Join에서 발생한 지원 상태·일정·목표 관련 활동을 최신순 
 - **인증·오류 규칙 (합의 완료, 세부 명세 동기화 필요)** P Join 내부 보호 API의 HttpOnly 세션 쿠키, 상태 변경 시 CSRF·Origin 검증, 401 `UNAUTHENTICATED` / 403 `FORBIDDEN`, 오류 JSON `{error:{code,message,requestId?}}`로 확정했습니다. 카탈로그와 도메인별 기존 예시에 남은 Bearer·평면 오류·기타 오류 봉투 표현은 수정해야 합니다. **성공 응답 JSON 형식** 통일은 별도 미확정 항목입니다.
 - **경로 버전 및 회원관리** `/api`와 루트 상대 경로가 혼재합니다. Applications·Members의 세부 API는 ERD 기반 초안으로 제안했으며 상태값·역할·승인 권한이 필요합니다.
 - **Projects 스키마·상태** `version`, 상태 전이 및 모집 기간과 lifecycleStatus 관계는 추가 제안입니다. 모집 상태를 종료 상태와 분리할지 합의가 필요합니다.
-- **ERD와 API 필드 매핑** Users API의 `avatarUrl`은 ERD의 `profile_image_key`, Projects API의 `coverImageUrl`은 `cover_image_key`로 만든 공개 URL입니다. `websiteUrl`과 `portfolio_url`의 매핑은 동일한 프로필 링크를 가리킵니다. Notifications API의 `message`·`targetUrl`은 알림 생성 시 저장한 값입니다. S11 Schedule은 `scheduledAt/link`, ERD는 `startsAt/endsAt/meetingUrl`입니다.
+- **ERD와 API 필드 매핑** Users API의 `avatarUrl`은 ERD의 `profile_image_key`, Projects API의 `coverImageUrl`은 `cover_image_key`로 만든 공개 URL입니다. `websiteUrl`과 `portfolio_url`의 매핑은 동일한 프로필 링크를 가리킵니다. Notifications API의 `message`·`targetUrl`은 알림 생성 시 저장한 값입니다.
 - **ERD 관계와 보존 정책** 승인 인원·자격, applications 중복 지원 제약, 멤버/owner 전환 및 연관 데이터 삭제를 확정해야 합니다.
 - **REST·GraphQL 및 캐시** REST를 기본으로 하고 GraphQL은 측정된 병목에서만 검토합니다. ETag/If-None-Match와 304, `Retry-After` 우선·제한된 지수 backoff를 적용합니다.
 - **응답 필드·삭제·만료 정책** Notifications API의 읽음 전용 삭제와 30일 만료, Schedules 물리 삭제 규칙을 실제 FK/운영 정책과 맞춰야 합니다.

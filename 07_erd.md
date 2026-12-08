@@ -21,8 +21,6 @@ erDiagram
     projects ||--o{ likes : receives
     projects ||--o{ project_tech_stacks : uses
     tech_stacks ||--o{ project_tech_stacks : selected_as
-    projects ||--o{ schedules : has
-    users ||--o{ schedules : creates
     users ||--o{ notifications : receives
     users o|--o{ notifications : triggers
 
@@ -59,8 +57,10 @@ erDiagram
         string detail_title
         text detail_description
         string cover_image_key
-        date recruitment_start_date
         date recruitment_end_date
+        date project_start_date
+        date project_end_date
+        json collaboration_links
         string lifecycle_status
         int version
         json weekly_goals
@@ -124,20 +124,6 @@ erDiagram
         datetime created_at
         datetime expires_at
     }
-    schedules {
-        uuid id PK
-        uuid project_id FK
-        uuid created_by FK
-        string title
-        text description
-        datetime starts_at
-        datetime ends_at
-        string timezone
-        string platform
-        string meeting_url
-        datetime created_at
-        datetime updated_at
-    }
 ```
 
 ## 테이블 관계
@@ -149,21 +135,21 @@ erDiagram
 | 프로젝트 기술 | `projects N — M tech_stacks via project_tech_stacks` | 기술 ID에 DB 외래 키를 적용하고 `display_order`로 표시 순서를 관리 |
 | 지원 | `users 1 — N applications N — 1 projects` | 프로젝트·지원자당 현재 지원 한 행 |
 | 반응 | `users N — M projects via likes / bookmarks` | 각각 사용자·프로젝트 복합 키 |
-| 일정·목표 | `projects 1 — N schedules; projects.weekly_goals` | 목표는 현재 주만 프로젝트에 저장 |
+| 주간 목표 | `projects.weekly_goals` | 현재 주 목표만 프로젝트에 저장 |
 | 알림 | `users 1 — N notifications` | 사용자별 읽음 및 만료 |
 
-S11 최근 활동은 P Join의 현재 지원 상태·일정과 최근 목표 수정 정보를 합쳐 조회합니다. 원본 종류와 ID를 조합해 항목을 식별합니다. 삭제되거나 덮어쓴 항목의 전체 변경 이력은 별도로 저장하지 않습니다. 지원 활동의 노출 항목과 조회 권한은 미정입니다.
+S11 최근 활동은 P Join의 현재 지원 상태와 최근 목표 수정 정보를 합쳐 조회합니다. 원본 종류와 ID를 조합해 항목을 식별합니다. 삭제되거나 덮어쓴 항목의 전체 변경 이력은 별도로 저장하지 않습니다. 지원 활동의 노출 항목과 조회 권한은 미정입니다.
 
 ### 프로젝트 삭제
 
-- 프로젝트를 물리 삭제할 때 `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules`를 함께 삭제합니다.
+- 프로젝트를 물리 삭제할 때 `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`를 함께 삭제합니다.
 - 사용자 외부 계정(`user_external_accounts`)과 기술 카탈로그(`tech_stacks`)는 유지합니다. 프로젝트나 해당 지원 내역을 이동 대상으로 삼는 알림은 기존 만료 정책을 따릅니다.
 
 ### FK 삭제 규칙
 
 | 참조되는 부모 | 부모를 참조하는 자식 | ON DELETE |
 | --- | --- | --- |
-| `projects` | `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks`, `schedules` | `CASCADE` |
+| `projects` | `applications`, `project_members`, `likes`, `bookmarks`, `project_tech_stacks` | `CASCADE` |
 | `tech_stacks` | `project_tech_stacks` | 카탈로그 물리 삭제 도입 시 `RESTRICT` |
 
 회원 탈퇴는 상태 변경이므로 FK 삭제 규칙이 실행되지 않습니다. 알림의 `target_type`·`target_id`는 이동 대상 참조이며, 삭제된 대상을 향하는 링크는 API에서 비활성화합니다.
@@ -174,8 +160,7 @@ S11 최근 활동은 P Join의 현재 지원 상태·일정과 최근 목표 수
 | --- | --- |
 | 좋아요·북마크 취소 | 해당 사용자와 프로젝트의 연결 행만 물리 삭제 |
 | 프로젝트 기술 선택 해제 | `project_tech_stacks` 행만 물리 삭제하고 기술 카탈로그 유지 |
-| 팀 나가기·강퇴 | `project_members` 행만 물리 삭제하고 지원 기록 유지. 현재 소유자의 멤버 행은 소유권 이전 후 삭제 |
-| 위클리 일정 삭제 | 해당 `schedules` 행 물리 삭제 |
+| 팀 나가기·강퇴 | `project_members` 행만 물리 삭제하고 지원 기록 유지. 강퇴는 자발적 탈퇴와 구별할 수 있도록 이력을 보존. 현재 소유자의 멤버 행은 소유권 이전 후 삭제 |
 | 읽은 알림 삭제·30일 만료 | 해당 `notifications` 행 물리 삭제 |
 | 지원 취소 | `applications` 행을 유지하고 상태를 `cancelled`로 변경 |
 | 회원 탈퇴 | `users.status`를 `withdrawn`으로 변경하고 `withdrawn_at` 기록. 연결된 기록은 보존 |
@@ -267,7 +252,9 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `description` | text NOT NULL | 상세 설명; 목록 요약은 이 값에서 파생 |
 | `detail_title / detail_description` | string NULL / text NULL | 프로젝트 상세 페이지의 세부 제목과 설명 |
 | `cover_image_key` | string NULL | 업로드 객체 식별자; 공개 URL은 응답에서 생성 |
-| `recruitment_start_date / recruitment_end_date` | date NULL | 둘 다 NULL 또는 둘 다 설정; 시작일 ≤ 마감일 |
+| `recruitment_end_date` | date NULL | 비어 있으면 상시 모집 |
+| `project_start_date / project_end_date` | date NULL | 프로젝트 기간. 두 날짜가 있으면 시작일 ≤ 종료일 |
+| `collaboration_links` | JSON 배열 | 제목과 링크를 최대 4개 저장. 미설정은 빈 배열 |
 | `lifecycle_status` | enum NOT NULL | active \| completed \| stopped; 완료·중단 프로젝트는 지원 불가 |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 | `version` **제안** | int | 낙관적 잠금을 도입하면 수정·상태 전이에 사용 |
@@ -291,9 +278,11 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `handled_at` | timestamp NULL | 승인·거절 처리 시각 |
 | `created_at / updated_at` | timestamp NOT NULL | 최초 지원·현재 상태 수정 시각 |
 
+S10은 현재 승인 멤버와 지원 이력을 함께 조회합니다. 강퇴 시 기존 지원 기록은 보존하고, 명시적인 강퇴 이력을 조회할 수 있어야 합니다.
+
 ### `project_members` · 현재 프로젝트 멤버
 
-관련 화면 S06, S10–S12
+관련 화면 S06, S08, S10–S12
 
 | 필드 | 타입·제약 | 설명 |
 | --- | --- | --- |
@@ -313,25 +302,6 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `user_id` | UUID PK, FK → users.id | 사용자 |
 | `project_id` | UUID PK, FK → projects.id | 대상 프로젝트 |
 | `created_at` | timestamp NOT NULL | 반응 생성 시각 |
-
-### `schedules` · 위클리 일정
-
-관련 화면 S11
-
-| 필드 | 타입·제약 | 설명 |
-| --- | --- | --- |
-| `id` | UUID PK | 일정 식별자 |
-| `project_id` | UUID FK → projects.id | 프로젝트 |
-| `created_by` | UUID FK → users.id | 일정을 등록한 사용자 |
-| `starts_at` | timestamp NOT NULL | 오프셋 포함 시각을 UTC로 정규화 |
-| `timezone` | string NOT NULL | 표시에 사용할 IANA 시간대 |
-| `platform` | string NULL | 플랫폼; 선택 사항 |
-| `meeting_url` | string NULL | 회의 링크; 입력 시 URL 검증 |
-| `title` | string NULL | S11 일정 제목 |
-| `description` | text NULL | 일정 설명 |
-| `ends_at` | timestamp NULL | 일정 종료 시각; 시작 시각 이후인지 검증 |
-| `version` **제안** | int | S11 수정·삭제 시 버전 충돌 검사 |
-| `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 
 ### `notifications` · 사용자별 알림
 
@@ -362,7 +332,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | applications | (project_id, applicant_id) 유일; (project_id, status, created_at) 인덱스 | 중복 지원 방지와 목록 조회 |
 | project_members · 연결·반응 | project_members, likes, bookmarks는 각 두 FK의 복합 PK | 중복 방지 |
 | notifications | (event_id, recipient_id) UNIQUE | 같은 지원 이벤트의 수신자별 알림 중복 방지 |
-| notifications · schedules | notifications(recipient_id, read_at, created_at), schedules(project_id, starts_at) | 알림 및 일정 조회 |
+| notifications | notifications(recipient_id, read_at, created_at) | 알림 조회 |
 
 `project_tech_stacks`는 기술 선택을 행 단위로 저장하므로 외래 키와 복합 기본 키가 참조 무결성 및 중복 방지를 담당합니다. 프로젝트별 기술 다중 검색은 연결 테이블에서 선택한 모든 기술 ID와 일치하는 프로젝트를 찾습니다.
 
@@ -377,6 +347,5 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | 지원 | API의 `ACCEPTED`는 기존 ERD의 `approved`에 해당합니다. 승인 시 지원 상태 갱신과 멤버 등록은 같은 트랜잭션에서 처리하는 안입니다. 재지원과 대량 거절의 조건은 검토 중입니다. |
 | 멤버 | `OWNER`·`MEMBER` 권한과 소유권 이전을 정할 때 `projects.owner_id`가 같은 프로젝트의 멤버를 가리키도록 유지합니다. |
 | 프로젝트 | `version`은 추가 제안입니다. 모집 기간으로 계산하는 상태와 생명주기 전이의 관계를 확정해야 합니다. |
-| 일정 | `scheduledAt`은 `starts_at`, `link`는 `meeting_url`에 대응합니다. API의 오프라인 링크 규칙, 플랫폼 값, 버전 검사와 물리 삭제 정책을 맞춰야 합니다. |
 | 알림 | API는 `message`와 `targetUrl`을 반환합니다. 완성된 문구와 허용된 내부 경로를 생성 시 저장합니다. 대상 참조는 삭제 여부 확인에 사용합니다. 30일 만료와 읽은 알림의 개별 삭제 정책을 적용합니다. |
-| 지원 건별 채팅 | 지원 건과 대화의 연결은 MVP 범위에 포함합니다. 참여자 변경, 메시지 스키마, 보존 및 FK 삭제 정책은 상세 설계에서 결정합니다. |
+| 프로젝트 1:1 채팅 | 지원 건별 채팅과 공고주·현재 멤버 채팅을 지원합니다. 참여자 변경, 메시지 스키마, 보존 및 FK 삭제 정책은 상세 설계에서 결정합니다. |
