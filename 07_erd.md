@@ -217,7 +217,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 
 ### `user_external_accounts` · Google 가입·로그인 식별자
 
-하나의 외부 계정은 한 P Join 계정에만 연결합니다. 회원 탈퇴 시 기존 연결 행을 유지하여 해당 외부 계정의 신규 연결을 제한합니다.
+하나의 외부 계정은 한 P Join 계정에만 연결합니다. 회원 탈퇴 후 30일간 기존 연결 행을 유지하여 신규 연결을 제한하고, 개인정보 정리 시 연결 행을 삭제하여 같은 Google 계정을 새 P Join 계정에서 재사용할 수 있게 합니다. 새 계정은 탈퇴 계정의 권한과 이력을 승계하지 않습니다.
 
 관련 화면 S03, S04
 
@@ -228,8 +228,15 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `provider` | enum NOT NULL | google. 가입·로그인 전용으로 해제 불가 |
 | `provider_user_id` | string NOT NULL | 제공자의 불변 사용자 ID |
 | `status` | enum NOT NULL | connected \| expired \| disconnected |
-| `connected_at / disconnected_at` | timestamp NULL | 연결 및 해제 시각 |
+| `connected_at` | timestamp NOT NULL | 최초 연결 시각 |
+| `disconnected_at` | timestamp NULL | 만료 또는 연결 해제 시각 |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
+
+- `(provider, provider_user_id)`를 유일하게 유지하여 같은 Google 계정이 여러 P Join 계정에 동시에 연결되지 않게 한다.
+- `(user_id, provider)`를 유일하게 유지하여 한 사용자가 Google 계정을 여러 개 연결하지 못하게 한다.
+- `connected` 상태에서는 `disconnected_at`이 비어 있어야 하고, `expired` 또는 `disconnected` 상태에서는 해제 시각이 있어야 한다.
+- 회원 탈퇴만으로 연결 상태를 변경하거나 행을 삭제하지 않는다. 탈퇴 후 30일이 지난 개인정보 정리 작업에서 행을 삭제하며, 삭제 후 같은 Google 식별자를 새 내부 사용자 ID에 연결할 수 있다.
+- OAuth 토큰, 자격 증명, 제공자 프로필은 저장하지 않는다. GitHub 제공자는 MVP 범위에서 제외한다.
 
 ### `tech_stacks` · 검색 가능한 기술 카탈로그
 
@@ -358,7 +365,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | 대상 | 제약·인덱스 제안 | 목적 |
 | --- | --- | --- |
 | users | login_id·email·nickname 각각 유일; NULL 자격 허용 | Google 가입자는 ID·비밀번호 없이 가입 |
-| user_external_accounts | (provider, provider_user_id) 유일; 활성 (user_id, provider) 유일 | Google 식별자 중복 방지 |
+| user_external_accounts | (provider, provider_user_id) 유일; (user_id, provider) 유일 | Google 식별자 중복 방지 |
 | applications | (project_id, applicant_id) 유일; (project_id, status, created_at) 인덱스 | 중복 지원 방지와 목록 조회 |
 | project_members · 연결·반응 | project_members, likes, bookmarks는 각 두 FK의 복합 PK | 중복 방지 |
 | notifications | (event_id, recipient_id) UNIQUE | 같은 지원 이벤트의 수신자별 알림 중복 방지 |
