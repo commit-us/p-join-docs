@@ -107,6 +107,28 @@ loginId와 비밀번호로 세션을 시작합니다.
 
 - 로그인 비밀번호 검증이 성공한 경우 저장된 해시가 최신 설정이 아니면 최신 Argon2id 설정으로 재해싱한다. 기존 해시와 일치하는 경우에만 DB를 갱신하는 조건부 업데이트로 동시 비밀번호 변경을 덮어쓰지 않는다. 재해싱 저장 실패 시 기존 해시는 보존하고 오류를 기록한다. 해시 파라미터 변경만으로 모든 세션을 종료하지 않는다.
 
+#### `GET /api/auth/google` · Google 로그인 시작
+
+Google OpenID Connect Authorization Code 흐름을 시작합니다.
+
+- **권한** 비로그인·로그인 모두 가능
+- **쿼리** `returnTo`: 로그인 후 돌아갈 P Join 내부 경로. 외부 URL과 인증 진입 경로는 `/dashboard`로 대체합니다.
+- **대표 성공 응답** `302 Found`로 Google 인증 화면 이동
+- **검증·동작** 요청 Origin에 정확히 대응하는 등록 콜백 URI를 선택합니다. 요청마다 `state`, `nonce`, PKCE verifier를 생성하고 state별 HttpOnly·SameSite=Lax 쿠키에 10분간 저장합니다. 여러 탭의 진행 상태는 서로 덮어쓰지 않습니다.
+- **실패 동작** 설정 누락이나 등록되지 않은 Origin이면 `/login?reason=google-unavailable`로 이동합니다.
+
+#### `GET /api/auth/google/callback` · Google 로그인 콜백
+
+Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
+
+- **권한** 비로그인·로그인 모두 가능
+- **쿼리** 성공 시 `code`, `state`; 취소·거절 시 `error`, `state`
+- **대표 성공 응답** `302 Found` + HttpOnly 세션 쿠키 + 새 CSRF 쿠키
+- **검증·동작** state의 일치·10분 만료·일회성 쿠키 폐기, PKCE code 교환, ID token 서명·issuer·audience·authorized party·만료·nonce·검증된 이메일을 확인합니다. 사용자 식별에는 Google `sub`만 사용합니다. 동일 `sub`의 활성 연결은 기존 사용자로 로그인하고, 처음 보는 `sub`는 사용자와 외부 계정을 한 트랜잭션으로 생성합니다.
+- **계정 정책** 같은 이메일의 기존 로컬 계정과 자동 연결하지 않습니다. 탈퇴 사용자 또는 `CONNECTED`가 아닌 외부 계정 연결은 로그인할 수 없습니다. 탈퇴 후에도 외부 식별자 연결은 유지해 새 사용자로 재사용하지 않습니다.
+- **오류 이동** 취소 `google-cancelled` · 잘못되거나 만료된 요청 `google-invalid` · 기존 이메일 충돌 `google-conflict` · 탈퇴 연결 `google-withdrawn` · 비활성 연결 `google-account-unavailable` · 외부/서버 장애 `google-failed`.
+- **운영** 응답은 `Cache-Control: private, no-store`입니다. 서버 로그에는 단계와 오류 코드만 기록하고 authorization code, token, 이메일은 기록하지 않습니다.
+
 #### `POST /api/auth/logout` · 로그아웃
 
 현재 서버 세션을 무효화하고 쿠키를 제거합니다.

@@ -114,6 +114,7 @@ docker exec pjoin-postgres psql -U pjoin -d pjoin -Atc "SHOW server_version"
 - 위 명령의 로컬 개발용 Prisma 연결 문자열은 `DATABASE_URL=postgresql://pjoin:pjoin_local_dev@127.0.0.1:5432/pjoin?schema=public`입니다.
 - PostgreSQL 초기화 직후에는 `pg_isready`가 준비됐다고 표시한 뒤 서버 버전을 확인합니다. 양쪽 OS에서 같은 [PostgreSQL 공식 이미지 태그](https://github.com/docker-library/docs/blob/master/postgres/README.md#supported-tags-and-respective-dockerfile-links)를 사용합니다.
 - 의존성을 처음 고정하거나 변경할 때 `package.json`과 `package-lock.json`을 함께 반영합니다. 기존 잠금 파일을 재현할 때는 Windows에서 `npm.cmd ci`, macOS에서 `npm ci`를 사용합니다.
+- Google 로그인에는 서버 전용 `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REDIRECT_URIS`를 설정합니다. `GOOGLE_REDIRECT_URIS`는 쉼표로 구분하며 각 값은 `FRONTEND_ORIGINS`에 등록된 Origin의 `/api/auth/google/callback`이어야 합니다. 운영 값은 HTTPS를 사용하고 Google Cloud Console에도 정확히 같은 URI를 모두 등록합니다.
 
 ## ERD 및 API 계약
 
