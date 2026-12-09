@@ -22,9 +22,24 @@ S07 프로젝트 생성과 S09 프로젝트 설정에서 사용자가 검색하�
 - 프로젝트당 카탈로그에 존재하는 기술을 중복 없이 최대 10개까지 선택할 수 있습니다.
 - 데이터 모델과 검색 API는 [ERD](07_erd.md)와 [API 레퍼런스](08_api_reference.md)를 따릅니다.
 
+## 초기 검색 별칭
+
+초기 카탈로그를 등록할 때 아래 표의 값을 해당 기술의 `tech_stacks.search_keywords`에 하나의 문자열로 저장합니다. 별칭은 공백으로 구분합니다. 화면에는 `name`의 대표 이름을 표시하며, 표에 없는 기술은 별칭 없이 등록할 수 있습니다.
+
+| 대표 이름 (`name`) | 저장할 검색 키워드 (`search_keywords`) |
+| --- | --- |
+| JavaScript | `JS 자바스크립트` |
+| TypeScript | `TS 타입스크립트` |
+| PostgreSQL | `Postgres 포스트그레스` |
+| Kubernetes | `K8s 쿠버네티스` |
+
+[기술 스택 스키마 이슈 #56](https://github.com/commit-us/p-join-app/issues/56)의 별칭 조회 완료 기준은 초기 카탈로그를 등록한 뒤 다음 요청을 각각 보내 확인합니다.
+
+- `GET /api/tech-stacks?search=JS`의 `data.items`에 `name`이 `JavaScript`인 항목이 포함됩니다.
+- `GET /api/tech-stacks?search=자바스크립트`(URL 인코딩 적용)의 `data.items`에도 같은 `techStackId`의 `JavaScript`가 포함됩니다.
+
 ## 운영 기준 제안
 
-- 대표 이름 하나를 화면에 표시하고, 약어와 한글 표기를 검색 별칭으로 등록합니다. 예를 들어 `JS` 또는 `자바스크립트`를 검색하면 `JavaScript`를 찾을 수 있습니다.
 - 사용 조건을 확인한 로고만 등록합니다. 로고가 없으면 기술 이름을 표시합니다.
 
 ## 합의할 항목
