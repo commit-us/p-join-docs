@@ -220,7 +220,8 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 - **권한** 로그인한 본인
 - **관련 기능** F04
 - **검증·동작** 진행 중인 프로젝트의 소유권·참여 관계가 정리된 경우에 탈퇴할 수 있습니다. 성공 시 상태를 `withdrawn`으로 변경하고 `withdrawn_at`을 기록하며, 해당 사용자의 기존 세션을 모두 무효화합니다.
-- **미정** API 경로·HTTP 메서드·성공 및 오류 응답
+- **사전 조회** `GET /api/auth/withdrawal` → 200 `{ data: { blockers } }`. 제한 항목은 프로젝트 `id`, `title`, `action`(`transfer` 또는 `leave`)을 반환합니다. 기준은 `lifecycle_status = active`입니다.
+- **최종 요청** `POST /api/auth/withdrawal` (CSRF 필요) → 204. 제한이 있으면 409 `WITHDRAWAL_BLOCKED`와 최신 `data.blockers`를 반환합니다. 비로그인 요청은 401입니다.
 
 <a id="api-group-2"></a>
 
