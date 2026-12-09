@@ -179,15 +179,17 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `login_id` | string NULL, UNIQUE | 로컬 로그인 ID; Google 전용 계정은 비어 있을 수 있음 |
 | `email` | string NULL, UNIQUE | 앞뒤 공백을 제거하고 대소문자를 구분하지 않는 값으로 정규화. 외부 제공자의 이메일 제공 여부에 따라 NULL 가능 |
 | `password_hash` | string NULL | 로컬 인증이 있을 때만 저장; 평문 금지 |
-| `nickname` | string NOT NULL, UNIQUE | 앞뒤 공백 제거 후 2–20자. 대소문자를 구분하지 않는 고유성 보장 |
+| `nickname` | string NULL, UNIQUE | 활성 계정은 앞뒤 공백 제거 후 2–20자. 대소문자를 구분하지 않는 고유성 보장. 탈퇴 계정의 개인정보 정리 시 NULL |
 | `bio` | text NULL | 소개글 |
 | `portfolio_url` | string NULL | 외부 포트폴리오 URL |
 | `profile_image_key` | string NULL | 업로드 객체 식별자; 공개 URL은 응답에서 생성 |
 | `status` | enum NOT NULL | active \| withdrawn |
 | `created_at / updated_at` | timestamp NOT NULL | 생성 및 수정 시각 |
 | `withdrawn_at` | timestamp NULL | 탈퇴 시각 |
+| `personal_data_purged_at` | timestamp NULL | DB 개인정보와 외부 계정 연결 정리 완료 시각 |
+| `pending_avatar_deletion_key` | string NULL | 삭제 재시도 대상 프로필 사진의 객체 키 |
 
-탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL` 또는 적절한 방식으로 파기합니다. 로그인 ID·이메일·닉네임·소개·프로필 링크·사진·비밀번호 해시가 정리 대상입니다. 닉네임은 탈퇴 계정의 정리 시 NULL로 변경합니다. 기술 스택은 빈 목록으로 변경하고 프로필 사진 파일도 제거합니다. 정리 완료 시각은 `personal_data_purged_at`에 기록합니다.
+탈퇴 시각부터 30일간 개인정보를 보관한 후 해당 값을 `NULL` 또는 적절한 방식으로 파기합니다. 로그인 ID·이메일·닉네임·소개·프로필 링크·사진·비밀번호 해시가 정리 대상입니다. 닉네임은 탈퇴 계정의 정리 시 NULL로 변경합니다. 기술 스택은 빈 목록으로 변경합니다. DB 개인정보와 외부 계정 연결을 정리할 때 사진 객체 키를 `pending_avatar_deletion_key`에 기록하고 `personal_data_purged_at`에 DB 정리 완료 시각을 기록합니다. 이후 사진 파일 삭제에 성공하면 보류된 키를 NULL로 지우고, 실패하면 키를 유지해 다음 정리 작업에서 재시도합니다. 따라서 DB 정리가 완료된 후에도 사진 파일 삭제가 보류될 수 있습니다.
 
 - 회원은 소프트 삭제하여 `status=withdrawn`, `withdrawn_at`을 기록한다. 탈퇴 즉시 로그인 차단 및 전체 세션 무효화를 수행한다. 30일 후 로그인 ID·이메일·닉네임·소개·프로필 링크·사진·비밀번호 해시를 NULL 또는 적절한 방식으로 파기한다.
 - 탈퇴 직후에는 기존 로그인 ID의 고유값이 남아 있을 수 있으나, 30일 후 개인정보 정리와 고유값 해제가 완료되면 다른 계정에서 해당 ID를 재사용하도록 한다. 새 계정은 과거 계정의 권한·이력과 연결되지 않는다.
