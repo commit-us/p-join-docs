@@ -233,10 +233,10 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentEndAt?, techStackIds?
+- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentEndAt?, recruitmentTarget?, techStackIds?
 - **대표 성공 응답** 201 프로젝트 및 기술 스택
 - **검증·동작** title 2–100자, description 10–5000자. 모집 마감일을 생략하면 상시 모집. techStackIds 중복 없이 최대 10개. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)을 적용합니다. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK / INVALID_FILE · 409 IDEMPOTENCY_CONFLICT.
-- **계약 메모** Projects의 생성 응답 예시는 기술 항목에 ID와 이름을 사용합니다. 기술 연결 문서는 displayOrder도 예시로 제공합니다.
+- **계약 메모** `recruitmentTarget`은 0 이상의 정수 또는 `null`이며, 생략하면 미설정입니다. Projects의 생성 응답 예시는 기술 항목에 ID와 이름을 사용합니다. 기술 연결 문서는 displayOrder도 예시로 제공합니다.
 - **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `409` `IDEMPOTENCY_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
 #### `GET /api/projects/me` · 내 프로젝트 목록
@@ -245,9 +245,10 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **쿼리** page=1, size=20 (max 100), sort=createdAt_desc, status?
-- **대표 성공 응답** 200 {items,page,size,total,totalPages}. 항목에 프로젝트 기간과 협업 공간을 포함합니다.
-- **검증·동작** 400 INVALID_PAGINATION.
+- **쿼리** page=1, size=20 (최대 100), sort=createdAt_desc, status?, projectId?(UUID). `projectId`는 로그인 사용자가 소유한 프로젝트를 ID로 필터링합니다.
+- **대표 성공 응답** `200 {items,page,size,total,totalPages}`. 항목에 프로젝트 기간, `collaborationLinks`(`[{title,url}]`), `memberCount`, `recruitmentTarget`을 포함합니다.
+- **인원** `memberCount`는 소유자를 포함한 프로젝트 멤버십 수입니다. `recruitmentTarget`의 `null`은 미설정이고 `0`은 사용자가 명시적으로 설정한 인원입니다.
+- **검증·동작** 형식이 올바른 `projectId`로 소유 프로젝트를 찾을 수 없으면 `200`과 `items: [], total: 0, totalPages: 0`을 반환합니다. UUID 형식이 잘못되면 `400 INVALID_PAGINATION`을 반환합니다.
 - **오류 응답** `400` `INVALID_PAGINATION` · `401` `UNAUTHENTICATED`
 
 #### `GET /api/projects/{projectId}` · 공개 프로젝트 상세
@@ -271,9 +272,10 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 소유자
 - **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version? + recruitmentEndAt? + projectStartDate? + projectEndDate? + collaborationLinks?
+- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version? + recruitmentEndAt? + projectStartDate? + projectEndDate? + collaborationLinks? + recruitmentTarget?
 - **대표 성공 응답** 200 수정된 프로젝트 및 프로젝트 기간·협업 공간
-- **기간·협업 공간** `recruitmentEndAt`을 비워 저장하면 상시 모집이며, 필드를 생략하면 기존 값을 유지합니다. 프로젝트 시작일과 종료일을 모두 설정하면 시작일은 종료일 이하여야 합니다. 협업 공간은 제목과 유효한 URL을 가진 `{title,url}` 목록으로 최대 4개이며, 빈 목록을 저장하면 모두 제거합니다.
+- **기간·협업 공간** `recruitmentEndAt`을 비워 저장하면 상시 모집이며, 필드를 생략하면 기존 값을 유지합니다. 프로젝트 시작일과 종료일을 모두 설정하면 시작일은 종료일 이하여야 합니다. 협업 공간은 제목과 HTTP(S) URL을 가진 `{title,url}` 목록으로 최대 4개입니다. 예를 들어 `collaborationLinks: [{"title":"팀 문서","url":"https://example.com/docs"}]`를 전달하면 수정 응답에도 같은 필드와 순서로 반환합니다. 빈 목록을 저장하면 모두 제거하며, 5개 이상은 `400 INVALID_PROJECT_INPUT`을 반환합니다.
+- **모집 예정 인원** 0 이상의 정수로 설정하며, `null`로 미설정할 수 있습니다. 생략하면 기존 값이 유지됩니다.
 - **검증·동작** version은 ERD 추가 제안. 기술 FK·중복·최대 10개 확인, 전체 트랜잭션. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)에 따라 교체하고 DB 변경 실패 시 기존 이미지를 유지합니다.
 - **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_PROJECT_ID · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `404` `PROJECT_NOT_FOUND` · `409` `VERSION_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
 
