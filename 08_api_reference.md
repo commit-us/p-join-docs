@@ -125,7 +125,7 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 - **쿼리** 성공 시 `code`, `state`; 취소·거절 시 `error`, `state`
 - **대표 성공 응답** `302 Found` + HttpOnly 세션 쿠키 + 새 CSRF 쿠키
 - **검증·동작** state의 일치·10분 만료·일회성 쿠키 폐기, PKCE code 교환, ID token 서명·issuer·audience·authorized party·만료·nonce·검증된 이메일을 확인합니다. 사용자 식별에는 Google `sub`만 사용합니다. 동일 `sub`의 활성 연결은 기존 사용자로 로그인하고, 처음 보는 `sub`는 사용자와 외부 계정을 한 트랜잭션으로 생성합니다.
-- **계정 정책** 같은 이메일의 기존 로컬 계정과 자동 연결하지 않습니다. 탈퇴 사용자 또는 `CONNECTED`가 아닌 외부 계정 연결은 로그인할 수 없습니다. 탈퇴 후에도 외부 식별자 연결은 유지해 새 사용자로 재사용하지 않습니다.
+- **계정 정책** 같은 이메일의 기존 로컬 계정과 자동 연결하지 않습니다. 탈퇴 사용자 또는 `CONNECTED`가 아닌 외부 계정 연결은 로그인할 수 없습니다. 탈퇴 후 30일간 기존 연결을 유지하며, 개인정보 정리 작업에서 연결을 삭제한 뒤에는 같은 Google 계정으로 새 P Join 계정을 만들 수 있습니다.
 - **오류 이동** 취소 `google-cancelled` · 잘못되거나 만료된 요청 `google-invalid` · 기존 이메일 충돌 `google-conflict` · 탈퇴 연결 `google-withdrawn` · 비활성 연결 `google-account-unavailable` · 외부/서버 장애 `google-failed`.
 - **운영** 응답은 `Cache-Control: private, no-store`입니다. 서버 로그에는 단계와 오류 코드만 기록하고 authorization code, token, 이메일은 기록하지 않습니다.
 
