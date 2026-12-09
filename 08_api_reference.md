@@ -337,10 +337,14 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 북마크한 프로젝트를 최근 저장순으로 조회합니다.
 
 - **권한** 로그인 필요
-- **명세** 문서 제안
-- **쿼리** limit=6 (1–50), cursor?
-- **대표 성공 응답** 200 {items:[{projectId,title,bookmarkedAt}],nextCursor}
-- **검증·동작** createdAt 내림차순, 동률 projectId 내림차순. 빈 목록은 items=[] 및 nextCursor=null. 400 INVALID_LIMIT / INVALID_CURSOR · 401.
+- **명세** 구현 반영
+- **관련 화면** S06 · F14
+- **쿼리** `limit=6` (1–50), `cursor` 선택
+- **대표 성공 응답** `200` `{ data: [{ projectId, title, description, lifecycleStatus, recruitmentEndAt, bookmarkedAt }], meta: { nextCursor } }`
+  - `projectId`는 프로젝트 ID, `title`은 제목, `description`은 프로젝트 소개입니다.
+  - `lifecycleStatus`는 `active`, `completed`, `stopped` 중 하나입니다. `recruitmentEndAt`은 `YYYY-MM-DD` 형식의 모집 마감일 또는 `null`입니다.
+  - `bookmarkedAt`은 북마크 등록 시각(ISO 8601)입니다. `meta.nextCursor`는 다음 페이지가 있으면 문자열이며, 마지막 페이지에서는 `null`입니다.
+- **검증·동작** 북마크 등록 시각 내림차순으로 정렬하고 동률이면 `projectId` 내림차순으로 정렬합니다. 빈 목록은 `{ data: [], meta: { nextCursor: null } }`입니다. 400 INVALID_LIMIT / INVALID_CURSOR · 401.
 - **계약 메모** 로그인 필수. 인증 수단과 전달 방식은 팀 공통 인증 명세를 따릅니다.
 - **오류 응답** `400` `INVALID_LIMIT · INVALID_CURSOR` · `401` `UNAUTHENTICATED`
 
@@ -402,6 +406,7 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 - **대표 성공 응답** 200 {items,nextCursor}
 - **검증·동작** 프로젝트 멤버십을 기준으로 조회합니다.
 - **계약 메모** 현재 사용자의 프로젝트 멤버십을 기준으로 조회합니다. 참여 시각 내림차순이며, 같은 시각에는 projectId 내림차순으로 정렬합니다.
+- **S06 연동 검토** 카드에 필요한 프로젝트 ID·제목·소개·프로젝트 진행 상태·모집 마감일의 응답 필드와, 활성 멤버십·승인 지원 내역을 합칠 위치를 확정해야 합니다. 같은 프로젝트가 두 조건에 해당하면 화면에는 활성 멤버십 기준 카드 한 장을 표시합니다.
 - **오류 응답** `400` `INVALID_LIMIT · INVALID_CURSOR` · `401` `UNAUTHENTICATED`
 
 <a id="api-group-3"></a>
@@ -443,6 +448,7 @@ ERD의 applications 행을 생성합니다.
 - **쿼리** status?, page=1, size=20
 - **대표 성공 응답** 200 {items,total,page,size}
 - **검증·동작** applicantId는 세션 사용자로 제한. 해당 조회 경로는 ERD만으로 도출한 제안.
+- **S06 연동 검토** 지원 상태와 취소 대상 지원 ID, 카드에 필요한 프로젝트 ID·제목·소개·프로젝트 진행 상태·모집 마감일의 응답 필드를 확정해야 합니다. 대기·거절·취소 상태를 포함해 페이지를 조회할 조건도 확정해야 합니다. 페이지 크기 기본값은 현 제안을 유지하며, S06은 6개씩 요청합니다.
 - **오류 응답** `401` 로그인 필요
 
 #### `GET /api/projects/{projectId}/applications/{applicationId}` · 지원 상세
