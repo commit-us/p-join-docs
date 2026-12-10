@@ -202,7 +202,7 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 - 세션 테이블 생성·변경은 앱의 Prisma 마이그레이션으로 관리한다. 운영 환경에서는 세션 저장소 라이브러리의 자동 테이블 생성을 비활성화해 배포 시 스키마 변경을 통제한다.
 - 인증에 필요한 최소값인 **`userId`, `authVersion`, `loginAt`, `lastActivityAt`**과 필요 시 CSRF 검증 정보를 저장한다. 비밀번호 원문·비밀번호 해시·이메일 원문은 세션에 중복 저장하지 않는다. 세션 ID는 추측 불가능한 난수로 발급한다.
 
-### `user_external_accounts` · Google 가입·로그인 식별자
+### `user_external_accounts` · Google 및 GitHub 계정 식별자
 
 하나의 외부 계정은 한 P Join 계정에만 연결합니다. 회원 탈퇴 후 30일간 기존 연결 행을 유지하여 신규 연결을 제한하고, 개인정보 정리 시 연결 행을 삭제하여 같은 Google 계정을 새 P Join 계정에서 재사용할 수 있게 합니다. 새 계정은 탈퇴 계정의 권한과 이력을 승계하지 않습니다.
 
@@ -212,8 +212,10 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | --- | --- | --- |
 | `id` | UUID PK | 외부 계정 연결 식별자 |
 | `user_id` | UUID FK → users.id | 계정 소유자 |
-| `provider` | enum NOT NULL | google. 가입·로그인 전용으로 해제 불가 |
+| `provider` | enum NOT NULL | google(가입·로그인), github(대표 프로젝트) |
 | `provider_user_id` | string NOT NULL | 제공자의 불변 사용자 ID |
+| `provider_login` | string NULL | GitHub 연결 시 사용자명 |
+| `selection_version` | integer NOT NULL DEFAULT 0 | GitHub 대표 프로젝트 동시 저장 검사 |
 | `status` | enum NOT NULL | connected \| expired \| disconnected |
 | `connected_at` | timestamp NOT NULL | 최초 연결 시각 |
 | `disconnected_at` | timestamp NULL | 만료 또는 연결 해제 시각 |
@@ -223,7 +225,34 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 - `(user_id, provider)`를 유일하게 유지하여 한 사용자가 Google 계정을 여러 개 연결하지 못하게 한다.
 - `connected` 상태에서는 `disconnected_at`이 비어 있어야 하고, `expired` 또는 `disconnected` 상태에서는 해제 시각이 있어야 한다.
 - 회원 탈퇴만으로 연결 상태를 변경하거나 행을 삭제하지 않는다. 탈퇴 후 30일이 지난 개인정보 정리 작업에서 행을 삭제하며, 삭제 후 같은 Google 식별자를 새 내부 사용자 ID에 연결할 수 있다.
-- OAuth 토큰, 자격 증명, 제공자 프로필은 저장하지 않는다. GitHub 제공자는 MVP 범위에서 제외한다.
+- OAuth 토큰과 자격 증명은 저장하지 않는다. GitHub 연결 해제 시 해당 연결과 대표 프로젝트 행을 함께 삭제한다.
+
+### `github_authorizations` · GitHub 일회용 승인 요청
+
+| 필드 | 타입·제약 | 설명 |
+| --- | --- | --- |
+| `session_id` | UUID PK, FK → sessions.id | 시작한 세션. 세션 삭제 시 함께 삭제 |
+| `state` | string UNIQUE | 콜백 검증 값 |
+| `code_verifier` | string NOT NULL | PKCE 검증 값 |
+| `expires_at` | timestamp NOT NULL | 유효 기간은 10분 |
+| `used` | boolean NOT NULL | 콜백이 요청을 선점했는지 여부 |
+
+### `github_repositories` · 프로필 대표 프로젝트
+
+| 필드 | 타입·제약 | 설명 |
+| --- | --- | --- |
+| `id` | UUID PK | 대표 프로젝트 선택 식별자 |
+| `account_id` | UUID FK → user_external_accounts.id | GitHub 연결. 연결 삭제 시 함께 삭제 |
+| `repository_id` | string NOT NULL | 이름과 무관한 GitHub 저장소 ID |
+| `position` | integer NOT NULL, 0~2 | 카드 표시 순서 |
+| `name`, `url` | string NOT NULL | 공개 저장소 이름과 링크 |
+| `description`, `language` | string NULL | 저장소 설명과 주요 언어 |
+| `last_verified_at` | timestamp NOT NULL | 공개 상태와 소유권을 마지막으로 확인한 시각 |
+| `next_check_at` | timestamp NOT NULL | 다음 동기화 시각 |
+| `unavailable_at` | timestamp NULL | 삭제·비공개·소유권 이전을 확인한 시각 |
+
+- `(account_id, repository_id)`와 `(account_id, position)`은 각각 유일하다. 선택을 교체할 때 계정의 `selection_version`을 검사하고 같은 트랜잭션에서 증가시킨다. 동기화가 저장소를 사용 불가로 확인할 때도 버전을 증가시켜 이전 검증 결과로 카드가 다시 노출되지 않게 한다.
+- `unavailable_at`이 설정됐거나 마지막 확인 후 24시간이 지난 카드는 공개 응답에서 숨긴다.
 
 ### `tech_stacks` · 검색 가능한 기술 카탈로그
 
