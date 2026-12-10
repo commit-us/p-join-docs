@@ -158,7 +158,7 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **대표 성공 응답** 200 {id,loginId,email,nickname,bio,avatarUrl,websiteUrl}
+- **대표 성공 응답** 200 {id,loginId,email,nickname,bio,avatarUrl,websiteUrl,githubUrl,featuredRepositories}
 - **검증·동작** 본인 프로필만 조회. 401 UNAUTHENTICATED.
 - **오류 응답** `401` `UNAUTHENTICATED`
 
@@ -174,9 +174,26 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 - **계약 메모** 팀원 카드에서 접근하는 공개 프로필의 필드와 조회 권한은 검토안입니다.
 - **오류 응답** `404` 프로필을 찾을 수 없음 · 초안
 
-- 비로그인 방문자·일반 멤버·프로젝트 소유자에게는 기본적으로 닉네임·프로필 사진·자기소개·외부 웹사이트 링크만 공개한다. 이메일·로그인 ID·비밀번호 해시 등 인증 정보는 공개하지 않는다. 프로젝트 권한은 공개 프로필을 통해 자동 부여되지 않는다.
+- 비로그인 방문자·일반 멤버·프로젝트 소유자에게는 기본적으로 닉네임·프로필 사진·자기소개·외부 웹사이트 링크·GitHub 프로필 링크·표시 가능한 대표 프로젝트를 공개한다. 이메일·로그인 ID·비밀번호 해시 등 인증 정보는 공개하지 않는다. 프로젝트 권한은 공개 프로필을 통해 자동 부여되지 않는다.
 - 공개 프로필 API는 **명시적 허용 필드(화이트리스트)**로 응답을 구성한다. `users` 전체 행을 그대로 직렬화하지 않고, 이메일·로그인 ID·비밀번호 해시·계정 내부 상태 등은 반환하지 않는다.
 - 팀원 카드에서 공개 정보를 가져올 때 회원 담당의 공개 프로필 조회 계약을 재사용한다. 독립 엔드포인트가 필요한 경우 `GET /api/users/:userId`를 후보로 사용하며, 응답에 공개 허용 필드만 포함한다. 실제 경로는 팀 공통 API 라우트에 맞춘다.
+
+#### GitHub 계정 연결 및 대표 프로젝트
+
+| 메서드와 경로 | 입력 및 성공 응답 |
+| --- | --- |
+| `GET /api/users/me/github` | 200 `{ data: { connected, connectionId, login, selections } }`. 각 선택에 `repositoryId`, `name`, `url`, `unavailable`, `verificationExpired`를 제공한다. |
+| `POST /api/users/me/github/connect` | 200 `{ data: { authorizationUrl } }`. 콜백과 같은 웹 Origin에서 시작한다. |
+| `GET /api/users/me/github/callback` | 한 번만 쓸 수 있는 세션 연계 state와 PKCE를 검증한다. `/account?github=connected\|cancelled\|conflict\|failed`로 303 이동한다. |
+| `GET /api/users/me/github/repositories?page=1` | 200 `{ data: { repositories, nextPage } }`. 연결한 계정 소유의 공개 저장소를 fork 포함 페이지 단위로 조회한다. |
+| `PUT /api/users/me/github/featured-repositories` | `{ repositoryIds: ["123", "456"] }`를 받아 저장 후 연결 상태와 선택을 반환한다. 배열 순서대로 최대 3개를 저장한다. 빈 배열은 카드 전체를 내린다. |
+| `DELETE /api/users/me/github` | 연결 및 대표 프로젝트 선택을 삭제하고 204를 반환한다. |
+
+- 계정 설정 API는 세션 인증을 사용하고 상태 변경 요청에 CSRF 및 Origin 검증을 적용한다. 연결을 시작할 수 없는 Origin은 403 `INVALID_ORIGIN`을 반환한다. 미연결 상태의 목록 조회와 저장은 409 `GITHUB_NOT_CONNECTED`를 반환한다. 잘못되거나 선택할 수 없는 저장소 ID, 중복 및 3개 초과는 400 `INVALID_INPUT`, 앞선 변경으로 선택 버전이 바뀐 저장은 409 `GITHUB_SELECTION_CONFLICT`를 반환한다. GitHub에 일시적으로 접근할 수 없으면 503 `SERVICE_UNAVAILABLE`을 반환한다.
+- 콜백의 `cancelled`는 승인 취소, `conflict`는 계정 연결 충돌, `failed`는 state 만료나 GitHub 인증 실패 등 기타 오류를 뜻한다. 로그에는 내부 코드, 처리 단계와 허용 목록의 GitHub 오류 코드만 남긴다.
+- 본인·공개 프로필과 공개 프로젝트 상세의 소유자 정보에 연결된 GitHub 프로필 URL을 `githubUrl`로 제공한다. 연결이 없으면 `null`이다.
+- 본인·공개 프로필의 `featuredRepositories`와 공개 프로젝트 상세의 `owner.featuredRepositories`는 공개 상태가 확인된 카드를 순서대로 제공한다. 각 카드는 `name`, `url`, `description`, `language`를 포함하며 마지막 두 항목은 비어 있을 수 있다.
+- 저장 시 검증 이후 6시간마다 공개 상태와 소유권을 확인한다. 일시적인 실패에서는 마지막 확인 후 24시간까지 카드를 표시하며, 확인이 성공하면 자동으로 복구한다. 삭제·비공개 전환·소유권 이전이 확인되면 카드를 숨기고, 다시 표시하려면 사용자가 재선택한다.
 
 #### `PATCH /api/users/me` · 내 프로필 수정
 
