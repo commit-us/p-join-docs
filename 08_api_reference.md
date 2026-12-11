@@ -334,10 +334,10 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 내 북마크를 멱등하게 등록합니다.
 
 - **권한** 로그인 필요
-- **명세** 문서 제안
-- **대표 성공 응답** 201 최초 / 200 이미 등록 {isBookmarked:true}
-- **검증·동작** (userId,projectId) 중복 방지; 재등록은 최초 저장 시각 보존. 400 INVALID_PROJECT_ID · 401 UNAUTHENTICATED · 404 PROJECT_NOT_FOUND.
-- **계약 메모** 로그인 필수. 인증 수단과 전달 방식은 팀 공통 인증 명세를 따릅니다.
+- **명세** 구현 반영
+- **대표 성공 응답** 신규 등록은 `201`, 이미 등록된 경우는 `200`이며 본문은 `{ data: { isBookmarked: true } }`입니다.
+- **검증·동작** 같은 사용자와 프로젝트의 북마크를 중복으로 생성하지 않습니다. 이미 등록된 북마크의 등록 시각은 유지합니다. 해제한 뒤 다시 등록하면 새 등록 시각을 사용합니다.
+- **계약 메모** `X-CSRF-Token` 헤더를 보내며 공통 API 계약의 CSRF·Origin 검증을 적용합니다.
 - **오류 응답** `400` `INVALID_PROJECT_ID` · `401` `UNAUTHENTICATED` · `404` `PROJECT_NOT_FOUND`
 
 #### `DELETE /api/projects/{projectId}/bookmark` · 프로젝트 북마크 해제
@@ -345,10 +345,10 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 내 북마크 연결 행을 물리 삭제합니다.
 
 - **권한** 로그인 필요
-- **명세** 문서 제안
-- **대표 성공 응답** 200 {isBookmarked:false}
-- **검증·동작** 이미 해제된 경우도 성공. 400 INVALID_PROJECT_ID · 401 · 404.
-- **계약 메모** 로그인 필수. 인증 수단과 전달 방식은 팀 공통 인증 명세를 따릅니다.
+- **명세** 구현 반영
+- **대표 성공 응답** `200` `{ data: { isBookmarked: false } }`
+- **검증·동작** 대상 프로젝트가 존재하고 북마크가 이미 해제된 경우에도 같은 성공 응답을 반환합니다.
+- **계약 메모** `X-CSRF-Token` 헤더를 보내며 공통 API 계약의 CSRF·Origin 검증을 적용합니다.
 - **오류 응답** `400` `INVALID_PROJECT_ID` · `401` `UNAUTHENTICATED` · `404` `PROJECT_NOT_FOUND`
 
 #### `GET /api/me/bookmarks` · 내 북마크 목록
@@ -360,6 +360,7 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 - **관련 화면** S06 · F14
 - **쿼리** `limit=6` (1–50), `cursor` 선택
 - **대표 성공 응답** `200` `{ data: [{ projectId, title, description, lifecycleStatus, recruitmentEndAt, bookmarkedAt }], meta: { nextCursor } }`
+- **응답 헤더** `Cache-Control: private, no-store`
   - `projectId`는 프로젝트 ID, `title`은 제목, `description`은 프로젝트 소개입니다.
   - `lifecycleStatus`는 `active`, `completed`, `stopped` 중 하나입니다. `recruitmentEndAt`은 `YYYY-MM-DD` 형식의 모집 마감일 또는 `null`입니다.
   - `bookmarkedAt`은 북마크 등록 시각(ISO 8601)입니다. `meta.nextCursor`는 다음 페이지가 있으면 문자열이며, 마지막 페이지에서는 `null`입니다.
