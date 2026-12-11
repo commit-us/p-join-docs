@@ -248,35 +248,45 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 #### `POST /api/projects` · 프로젝트 생성
 
-프로젝트와 기술 스택 연결을 트랜잭션으로 생성합니다.
+프로젝트와 기술 스택 연결, 소유자 멤버십을 한 트랜잭션에서 생성합니다.
 
-- **권한** 로그인 필요
-- **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, title, description, detailTitle?, detailDescription?, image?, recruitmentEndAt?, techStackIds?
-- **대표 성공 응답** 201 프로젝트 및 기술 스택
-- **검증·동작** title 2–100자, description 10–5000자. 모집 마감일을 생략하면 상시 모집. techStackIds 중복 없이 최대 10개. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)을 적용합니다. Idempotency-Key는 제안. 400 INVALID_PROJECT_INPUT / INVALID_TECH_STACK / INVALID_FILE · 409 IDEMPOTENCY_CONFLICT.
-- **계약 메모** Projects의 생성 응답 예시는 기술 항목에 ID와 이름을 사용합니다. 기술 연결 문서는 displayOrder도 예시로 제공합니다.
-- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `409` `IDEMPOTENCY_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
+- **권한** 로그인과 CSRF 토큰 필요
+- **요청 본문** JSON. `title`, `description`, `detailTitle?`, `detailDescription?`, `recruitmentTarget?`, `recruitmentEndAt?`, `techStackIds?`
+- **대표 성공 응답** 201 `{ data: { id, … } }`. `data.id`는 생성된 프로젝트 ID입니다.
+- **검증·동작** 제목 2~100자, 설명 10~5,000자, 기술 스택 ID 중복 없이 최대 10개입니다. 기술 연결을 선택 순서대로 저장합니다. 모집 마감일이 없으면 상시 모집입니다.
+- **오류 응답** `400 INVALID_PROJECT_INPUT` · `400 INVALID_TECH_STACK` · `401 UNAUTHENTICATED` · `403 INVALID_CSRF_TOKEN`
+- **반영 범위** 대표 이미지 입력을 제거한 앱 PR #146 기준입니다.
 
 #### `GET /api/projects/me` · 내 프로젝트 목록
 
-소유 프로젝트를 페이지 단위로 조회합니다. S08·S09에서 사용할 프로젝트 기간과 협업 공간을 항목에 포함합니다.
+소유 프로젝트를 페이지 단위로 조회합니다. S09에서 사용할 프로젝트 기간과 협업 공간을 항목에 포함합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **쿼리** page=1, size=20 (max 100), sort=createdAt_desc, status?
+- **쿼리** page=1, size=20 (max 100), sort=createdAt_desc, status?, projectId?
 - **대표 성공 응답** 200 {items,page,size,total,totalPages}. 항목에 프로젝트 기간과 협업 공간을 포함합니다.
-- **검증·동작** 400 INVALID_PAGINATION.
+- **검증·동작** `projectId`가 유효하지만 본인 소유 목록에 일치하는 프로젝트가 없으면 `200`과 `items: []`를 반환합니다. 잘못된 조회 값은 `400 INVALID_PAGINATION`입니다.
 - **오류 응답** `400` `INVALID_PAGINATION` · `401` `UNAUTHENTICATED`
+
+#### `GET /api/projects/{projectId}/overview` · 내 프로젝트 개요
+
+S08에서 프로젝트 기본 정보, 모집 정보, 기술 스택, 멤버 수, 협업 공간을 조회합니다.
+
+- **권한** 로그인한 프로젝트 소유자 또는 현재 멤버
+- **응답** 200 프로젝트 개요와 요청자의 `isOwner`를 반환합니다. `memberCount`는 소유자 멤버십을 포함한 현재 멤버십 행 수입니다. 협업 공간은 소유자와 현재 멤버에게만 공개합니다.
+- **오류 응답** `400 INVALID_PROJECT_ID` · `401 UNAUTHENTICATED` · `403 FORBIDDEN` · `404 PROJECT_NOT_FOUND`
+- **반영 범위** 앱 PR #146 기준입니다.
 
 #### `GET /api/projects/{projectId}` · 공개 프로젝트 상세
 
-프로젝트 내용, 모집 정보, 기술 스택, 공고주의 공개 정보와 전체 좋아요 수를 조회합니다. S02 프로필 모달에는 사용자 공개 프로필 조회를 사용합니다. S08·S09는 소유 프로젝트 데이터에서 프로젝트 기간과 협업 공간을 조회합니다.
+프로젝트 내용, 모집 정보, 기술 스택, 공고주의 공개 정보와 전체 좋아요 수를 조회합니다. S02 프로필 모달에는 사용자 공개 프로필 조회를 사용합니다. S08은 프로젝트 개요 조회를, S09는 소유 프로젝트 조회를 사용합니다.
 
 - **권한** 공개
 - **명세** 문서 제안
 - **관련 화면** S02 · F07–F09
-- **대표 성공 응답** 200 프로젝트 + owner + likeCount
+- **대표 성공 응답** 200 프로젝트 + owner + likeCount + currentRecruitmentCount + recruitmentTarget
+- **`currentRecruitmentCount` (`integer`)** 현재 프로젝트 멤버십에 등록된 활성 계정의 수입니다. 프로젝트 소유자와 탈퇴 계정은 집계에서 제외합니다. 해당 멤버가 없으면 `0`입니다.
+- **`recruitmentTarget` (`integer | null`)** 저장된 모집 예정 인원입니다. 미설정은 `null`이며, 저장된 `0`은 그대로 반환합니다.
 - **⑤ 소유자 공개 정보 (팀 합의 완료)** 응답의 `owner`는 `{ userId: UUID, nickname: string, avatarUrl: string | null }`을 포함합니다. 프로필 사진이 없으면 `avatarUrl: null`을 반환하며, 이메일·로그인 ID·비밀번호 해시 등 비공개 계정 정보는 포함하지 않습니다. 비로그인 사용자에게도 같은 공개 정보를 제공합니다.
 - **검증·동작** 로그인 여부와 관계없이 같은 응답을 반환합니다. 스택은 displayOrder 오름차순. 400 INVALID_PROJECT_ID · 404 PROJECT_NOT_FOUND.
 - **계약 메모** 로그인 여부와 관계없이 같은 공개 필드를 반환합니다. 좋아요·북마크·지원의 내 상태는 로그인한 경우 프로젝트별 내 상태 조회에서 가져옵니다.
@@ -288,13 +298,13 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 소유자 프로젝트의 전달 필드만 수정하고 기술 연결도 반영합니다.
 
-- **권한** 소유자
-- **명세** 문서 제안
-- **요청 본문** `multipart/form-data`, 수정 필드 일부 + image? + techStackIds? + version? + recruitmentEndAt? + projectStartDate? + projectEndDate? + collaborationLinks?
-- **대표 성공 응답** 200 수정된 프로젝트 및 프로젝트 기간·협업 공간
-- **기간·협업 공간** `recruitmentEndAt`을 비워 저장하면 상시 모집이며, 필드를 생략하면 기존 값을 유지합니다. 프로젝트 시작일과 종료일을 모두 설정하면 시작일은 종료일 이하여야 합니다. 협업 공간은 제목과 유효한 URL을 가진 `{title,url}` 목록으로 최대 4개이며, 빈 목록을 저장하면 모두 제거합니다.
-- **검증·동작** version은 ERD 추가 제안. 기술 FK·중복·최대 10개 확인, 전체 트랜잭션. 이미지는 공통 [이미지 업로드 계약](#이미지-업로드-계약)에 따라 교체하고 DB 변경 실패 시 기존 이미지를 유지합니다.
-- **오류 응답** `400` `INVALID_PROJECT_INPUT · INVALID_TECH_STACK · INVALID_PROJECT_ID · INVALID_FILE` · `401` `UNAUTHENTICATED` · `403` `FORBIDDEN` · `404` `PROJECT_NOT_FOUND` · `409` `VERSION_CONFLICT` · `413` `FILE_TOO_LARGE` · `503` `STORAGE_UNAVAILABLE`
+- **권한** 로그인한 소유자와 CSRF 토큰 필요
+- **요청 본문** JSON으로 수정할 필드만 전달합니다. `recruitmentEndAt`, `projectStartAt`, `projectEndAt`, `recruitmentTarget`, `techStackIds`, `collaborationLinks`를 포함할 수 있습니다.
+- **대표 성공 응답** 200 수정된 프로젝트
+- **기간·협업 공간** 예정 마감일을 `null`로 저장하면 날짜에 따른 모집 마감일이 없습니다. 생략한 값은 유지합니다. 프로젝트 시작일은 종료일 이하여야 합니다. 협업 링크는 제목과 HTTP(S) 주소를 가진 `{title,url}`을 최대 4개 저장합니다. 빈 배열은 모두 제거합니다.
+- **즉시 마감** `{ "closeRecruitment": true }`를 단독으로 보냅니다. 서버는 실제 마감 시각 `recruitmentClosedAt`을 기록하고 예정 마감일을 보존합니다. 이미 마감됐다면 기존 값을 반환합니다. 마감 이후에 모집 예정 인원을 변경하면 `409 RECRUITMENT_CLOSED`를 반환합니다.
+- **오류 응답** `400 INVALID_PROJECT_INPUT` · `400 INVALID_TECH_STACK` · `400 INVALID_PROJECT_ID` · `401 UNAUTHENTICATED` · `403 FORBIDDEN` · `403 INVALID_CSRF_TOKEN` · `404 PROJECT_NOT_FOUND` · `409 RECRUITMENT_CLOSED`
+- **반영 범위** 앱 PR #146 기준입니다.
 
 #### `PATCH /api/projects/{projectId}/status` · 프로젝트 상태 변경
 
@@ -397,6 +407,7 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 - **명세** 문서 제안 · 누락 보완
 - **관련 화면** S01 · F06, F09
 - **쿼리** q?, techStackIds?, recruitmentStatus? (모집 중·마감 필터), sort?, limit?, cursor?
+- **검색어** `q`는 프로젝트명, 연결된 기술 스택의 대표 이름, 검색 별칭 중 하나라도 대소문자 구분 없이 부분 일치하면 반환합니다. 최신순과 좋아요순에 같은 매칭 기준을 적용합니다. `techStackIds`에 여러 기술을 지정하면 모두 포함해야 하며, 이 필터와 검색어·모집 상태 조건은 함께 적용합니다.
 - **대표 성공 응답** 200 {items,nextCursor}
 - **검증·동작** 완료·중단 프로젝트도 공개 목록에서 상태를 표시하며 신규 지원은 차단합니다. 스크롤 추가 조회는 직전 nextCursor를 사용합니다. 기본 정렬은 최신 생성순입니다.
 - **계약 메모** 최신 생성순으로 조회하고 생성 시각이 같으면 projectId 내림차순으로 정렬합니다. 프로젝트 분야 필터는 저장 필드와 분류값을 확정한 뒤 적용합니다.
@@ -416,15 +427,15 @@ lifecycleStatus를 허용된 상태 전이로 변경합니다.
 
 #### `GET /api/me/projects` · 참여 중인 프로젝트 목록
 
-사용자 대시보드에서 본인의 프로젝트 멤버십을 조회합니다.
+사용자 대시보드와 내 프로젝트에서 본인의 프로젝트 멤버십을 조회합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안 · 누락 보완
-- **관련 화면** S06 · F14
-- **쿼리** limit?, cursor?
+- **관련 화면** S06 · F14, S08
+- **쿼리** limit?, cursor?, includeOwned?
 - **대표 성공 응답** 200 {items,nextCursor}
-- **검증·동작** 프로젝트 멤버십을 기준으로 조회합니다.
-- **계약 메모** 현재 사용자의 프로젝트 멤버십을 기준으로 조회합니다. 참여 시각 내림차순이며, 같은 시각에는 projectId 내림차순으로 정렬합니다.
+- **검증·동작** 기본값은 프로젝트 멤버십 기준입니다. 앱 PR #146의 S08은 `includeOwned=true`를 보내 멤버십 행이 없는 본인 소유 프로젝트도 조회합니다. 소유권과 멤버십이 모두 있는 프로젝트는 한 번만 표시합니다.
+- **계약 메모** 현재 사용자의 프로젝트 멤버십을 기준으로 조회합니다. 참여 시각 내림차순이며, 같은 시각에는 projectId 내림차순으로 정렬합니다. 멤버십 행이 없는 소유 프로젝트는 생성 시각을 참여 시각 대신 사용합니다.
 - **S06 연동 검토** 카드에 필요한 프로젝트 ID·제목·소개·프로젝트 진행 상태·모집 마감일의 응답 필드와, 활성 멤버십·승인 지원 내역을 합칠 위치를 확정해야 합니다. 같은 프로젝트가 두 조건에 해당하면 화면에는 활성 멤버십 기준 카드 한 장을 표시합니다.
 - **오류 응답** `400` `INVALID_LIMIT · INVALID_CURSOR` · `401` `UNAUTHENTICATED`
 
@@ -485,11 +496,12 @@ ERD의 applications 행을 생성합니다.
 
 project_members와 users를 조인해 팀원을 조회합니다.
 
-- **권한** 프로젝트 멤버 또는 공개 정책
+- **권한** 프로젝트 소유자 또는 현재 멤버
 - **명세** ERD 초안
-- **관련 화면** S11, S12 · F15, F16
-- **대표 성공 응답** 200 {items:[{userId,nickname,profileImageUrl,role,joinedAt}]}
-- **검증·동작** role은 ERD에 enum 미정. 이메일 등 개인정보는 필요한 권한만 노출.
+- **관련 화면** S08, S11, S12 · F15, F16
+- **쿼리** page=1, size=20 (max 100)
+- **대표 성공 응답** 200 {items:[{userId,nickname,profileImageUrl,role,joinedAt}],page,size,total,totalPages}
+- **검증·동작** 소유자 ID와 멤버 ID를 비교해 역할을 `OWNER` 또는 `MEMBER`로 반환합니다. 이메일·로그인 ID는 응답에 포함하지 않습니다. 앱 PR #146 기준입니다.
 - **오류 응답** `401` 로그인 필요 · `403` 접근 권한 없음 · `404` `PROJECT_NOT_FOUND`
 
 #### `GET /api/projects/{projectId}/members/{userId}` · 프로젝트 멤버 상세
