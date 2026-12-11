@@ -440,11 +440,11 @@ ERD의 applications 행을 생성합니다.
 - **권한** 로그인 필요
 - **명세** ERD 초안
 - **관련 화면** S02 · M12 · F08
-- **요청 본문** comment, privacyConsentAt
-- **대표 성공 응답** 201 Application
-- **검증·동작** ERD에 정의된 필드 기반 초안. 지원 가능 상태, 중복 지원 UNIQUE 제약, 동의 시각 검증은 팀 결정. 원문 ERD 기반 추론.
-- **계약 메모** 기존 카탈로그의 privacyConsentAt을 유지했습니다. 체크박스의 동의 확인과 서버의 기록 시각을 어떤 값으로 교환할지는 확인이 필요합니다.
-- **오류 응답** `400` 코멘트 또는 동의 입력 오류 · `401` 로그인 필요 · `404` `PROJECT_NOT_FOUND` · `409` 중복 지원 또는 지원할 수 없는 모집 상태
+- **요청 본문** `comment`, `privacyConsent: true`. 지원자 ID, 동의 시각·문구·버전, 상태, 당시 오너 ID는 요청에서 받지 않습니다.
+- **대표 성공 응답** `201 {data: Application}`. `ownerParticipantId`는 지원 생성 트랜잭션에서 읽은 당시 프로젝트 오너 ID입니다.
+- **검증·동작** 인증된 세션 사용자를 지원자로 사용합니다. 지원 시 동의 체크가 필수이며 서버가 관리하는 동의 문구·버전과 서버 제출 시각을 기록합니다. 중복 지원은 `(projectId, applicantId)` UNIQUE로 거부합니다. 지원 가능 여부는 Projects의 모집 정책을 따릅니다.
+- **계약 메모** `privacyConsentAt`과 `privacyConsentVersion`은 서버 기록값이며 클라이언트가 지정하지 않습니다. 활성 동의 문구·버전 등 필수 서버 설정이 없으면 `503 SERVICE_UNAVAILABLE`로 생성이 거부됩니다. 소유권이 이전돼도 기존 `ownerParticipantId`는 바꾸지 않습니다.
+- **오류 응답** `400` 코멘트 또는 동의 입력 오류 · `401` 로그인 필요 · `404` `PROJECT_NOT_FOUND` · `409` 중복 지원 또는 지원할 수 없는 모집 상태 · `503` `SERVICE_UNAVAILABLE` 필수 서버 설정 미충족
 
 #### `GET /api/projects/{projectId}/applications` · 프로젝트 지원자 목록
 
@@ -692,7 +692,7 @@ P Join에서 발생한 지원 상태·목표 관련 활동을 최신순 커서�
 
 ### 프로젝트 1:1 채팅
 
-S02에서는 기존 지원 건별 1:1 채팅을 사용합니다. S08·S10에서는 프로젝트 공고주가 다른 현재 멤버와 1:1 채팅할 수 있습니다. API 경로, 요청·응답, 참여자 변경, 상태별 권한, 읽음·알림, 갱신과 보존 정책은 상세 설계에서 확정합니다.
+S02에서는 기존 지원 건별 1:1 채팅을 사용합니다. 지원 대화의 참여자는 `Application.applicantId`와 `Application.ownerParticipantId`로 고정하며, 소유권 이전 후 현재 `Project.ownerId`로 과거 대화 참여자를 대체하지 않습니다. S08·S10에서는 프로젝트 공고주가 다른 현재 멤버와 1:1 채팅할 수 있습니다. API 경로, 요청·응답, 참여자 변경, 상태별 권한, 읽음·알림, 갱신과 보존 정책은 상세 설계에서 확정합니다.
 
 <a id="replaced-endpoints"></a>
 
@@ -710,7 +710,7 @@ S02에서는 기존 지원 건별 1:1 채팅을 사용합니다. S08·S10에서�
 기존 구조는 [07_erd.md](07_erd.md)를 참고합니다. 아래에는 카탈로그에서 검토 중인 모델을 정리합니다.
 
 - **project_tech_stacks** 프로젝트와 기술 카탈로그 사이의 다대다 연결입니다. `(projectId, techStackId)` 복합 PK와 `displayOrder`를 사용합니다. API의 `techStackIds`는 이 관계에 행으로 저장합니다.
-- **applications** 기존 필드: `applicationId`, `projectId`, `applicantId`, `comment`, `privacyConsentAt`, `status`, `handledByUserId`, `handledAt`, 생성·수정 시각.
+- **applications** 필드: `applicationId`, `projectId`, `applicantId`, `ownerParticipantId`(지원 당시 오너 스냅샷), `comment`, `privacyConsentAt`(서버 시각), `privacyConsentVersion`(서버 관리 버전), `status`, `handledByUserId`, `handledAt`, 생성·수정 시각.
 - **project_members** 복합 PK `(projectId, userId)`, `role`, `joinedAt`. 팀 나가기·강퇴 시 멤버십 삭제와 지원 기록 보존, 현재 소유자의 멤버십 삭제 전 소유권 이전은 [ERD의 개별 삭제와 상태 변경](07_erd.md#개별-삭제와-상태-변경)을 따릅니다.
 
 <a id="open-decisions"></a>
