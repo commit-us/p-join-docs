@@ -73,6 +73,7 @@ erDiagram
         uuid id PK
         uuid project_id FK
         uuid applicant_id FK
+        uuid owner_participant_id FK
         text comment
         datetime privacy_consent_at
         string privacy_consent_version
@@ -308,9 +309,10 @@ PK는 기본 키, FK는 외래 키, UNIQUE는 유일 제약을 뜻합니다.
 | `id` | UUID PK | 지원 식별자 |
 | `project_id` | UUID FK → projects.id | 대상 프로젝트 |
 | `applicant_id` | UUID FK → users.id | 지원자 |
+| `owner_participant_id` | UUID FK → users.id, NOT NULL | 지원 당시 오너 스냅샷. 이후 소유권 이전으로 바꾸지 않음 |
 | `comment` | text NOT NULL | 공백만 입력 불가 |
-| `privacy_consent_at` | timestamp NOT NULL | 동의 시각; 동의 내용 버전은 별도 필드 |
-| `privacy_consent_version` | string NOT NULL | 당시 동의 문서 버전 |
+| `privacy_consent_at` | timestamp NOT NULL | 지원 제출 시 서버가 기록한 동의 시각 |
+| `privacy_consent_version` | string NOT NULL | 지원 제출 시 서버가 적용한 동의 문서 버전 |
 | `status` | enum NOT NULL | pending \| approved \| rejected \| cancelled |
 | `handled_by` | UUID NULL, FK → users.id | 승인·거절 처리자 |
 | `handled_at` | timestamp NULL | 승인·거절 처리 시각 |
