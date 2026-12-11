@@ -158,7 +158,8 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **대표 성공 응답** 200 {id,loginId,email,nickname,bio,avatarUrl,websiteUrl,githubUrl,featuredRepositories}
+- **대표 성공 응답** 200 {id,loginId,email,nickname,bio,avatarUrl,websiteUrl,githubUrl,featuredRepositories,techStacks}
+- **기술 스택** `techStacks`는 선택 순서의 `{ techStackId, name, officialLogoUrl }` 배열입니다. 선택이 없으면 빈 배열을 반환합니다.
 - **검증·동작** 본인 프로필만 조회. 401 UNAUTHENTICATED.
 - **오류 응답** `401` `UNAUTHENTICATED`
 
@@ -201,11 +202,12 @@ Google의 인증 응답을 검증하고 P Join 세션을 생성합니다.
 
 - **권한** 로그인 필요
 - **명세** 문서 제안
-- **요청 본문** nickname?, bio?, websiteUrl?
+- **요청 본문** nickname?, bio?, websiteUrl?, techStackIds?
 - **대표 성공 응답** 200 수정된 프로필
-- **검증·동작** nickname 2–20자 고유, bio 최대 500자, websiteUrl은 HTTP(S). 다른 필드는 거부. 400 INVALID_INPUT · 409 DUPLICATE_NICKNAME.
+- **검증·동작** nickname 2–20자 고유, bio 최대 500자, websiteUrl은 HTTP(S). 다른 필드는 거부합니다.
+- **기술 스택** `techStackIds`는 카탈로그에 있는 UUID를 중복 없이 최대 10개까지 받습니다. 배열 순서대로 기존 선택을 교체하며, 빈 배열은 전체 해제하고 필드를 생략하면 기존 선택을 유지합니다.
 - **계약 메모** 수정 응답은 내 프로필 조회와 같은 형태로 예시를 구성했습니다. 프로필 필드의 null·초기화 규칙은 명세에서 확인이 필요합니다.
-- **오류 응답** `400` `INVALID_INPUT` · `401` `UNAUTHENTICATED` · `409` `DUPLICATE_NICKNAME`
+- **오류 응답** `400` `INVALID_INPUT` 또는 `INVALID_TECH_STACK` (`field: "techStackIds"`) · `401` `UNAUTHENTICATED` · `409` `DUPLICATE_NICKNAME`
 
 - 외부 프로필 주소는 **`http://` 및 `https://`**만 허용한다. `javascript:`, `data:` 등 실행이나 임의 스킴으로 이어지는 값을 거부하고 저장 전 서버에서 URL 형식을 검증한다.
 
